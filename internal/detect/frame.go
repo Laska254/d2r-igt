@@ -22,7 +22,19 @@ type Frame interface {
 // LogicalSize returns the size of the logical frame for a Game Window of
 // the given size: the window scaled, keeping its aspect ratio, so its longer
 // side is MaxLogicalSize. The shorter side is rounded to the nearest pixel
-// and is at least 1.
+// and is at least 1. A window with a side of 0 or less gives 0, 0.
 func LogicalSize(windowWidth, windowHeight int) (width, height int) {
-	return 0, 0
+	if windowWidth <= 0 || windowHeight <= 0 {
+		return 0, 0
+	}
+	if windowWidth >= windowHeight {
+		return MaxLogicalSize, max(1, scaleRounded(windowHeight, windowWidth))
+	}
+	return max(1, scaleRounded(windowWidth, windowHeight)), MaxLogicalSize
+}
+
+// scaleRounded returns side*MaxLogicalSize/longest, rounded to the nearest
+// whole pixel.
+func scaleRounded(side, longest int) int {
+	return (side*MaxLogicalSize + longest/2) / longest
 }
