@@ -85,11 +85,24 @@ func Loading(frame Frame) bool {
 	farColumn, farRow := width*centreFar/probeDenominator, height*centreFar/probeDenominator
 	nearLogoColumn, nearLogoRow := width*logoNearColumn/probeDenominator, titleBar+innerHeight*logoNearRow/probeDenominator
 	farLogoColumn, farLogoRow := width*logoFarColumn/probeDenominator, titleBar+innerHeight*logoFarRow/probeDenominator
+	if batch, ok := frame.(prefetcher); ok {
+		batch.Prefetch(
+			[]int{nearColumn, farColumn, nearLogoColumn, farLogoColumn},
+			[]int{nearRow, farRow, nearLogoRow, farLogoRow},
+		)
+	}
 
 	return area.centreBox(nearColumn, nearRow) ||
 		area.centreBox(farColumn, farRow) ||
 		area.logo(nearLogoColumn, nearLogoRow) ||
 		area.logo(farLogoColumn, farLogoRow)
+}
+
+// prefetcher is a Frame that can fetch many lines in one batch, such as a
+// SampledFrame: Loading asks for every line it may read at once, so a Check
+// is at most two round trips (ADR-0001).
+type prefetcher interface {
+	Prefetch(columns, rows []int)
 }
 
 // gameArea is a frame with the height of its title bar, if any.
