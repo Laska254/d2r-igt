@@ -15,12 +15,14 @@ test:
 
 vet:
 	go vet ./...
+	GOOS=wasip1 GOARCH=wasm go vet ./cmd/d2r-igt-autosplitter
 
-# Compile-check every supported OS.
+# Compile-check every supported OS and the Auto Splitter.
 cross:
 	GOOS=linux go build -o /dev/null ./cmd/d2r-igt
 	GOOS=windows go build -o /dev/null ./cmd/d2r-igt
 	GOOS=darwin go build -o /dev/null ./cmd/d2r-igt
+	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o /dev/null ./cmd/d2r-igt-autosplitter
 
 clean:
 	rm -f d2r-igt d2r-igt.exe d2r-igt-autosplitter.wasm
