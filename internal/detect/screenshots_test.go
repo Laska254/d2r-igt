@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -31,13 +32,32 @@ func loadRed(t testing.TB, name string) redFrame {
 	}
 	b := img.Bounds()
 	f := redFrame{W: b.Dx(), H: b.Dy(), Pix: make([]uint8, b.Dx()*b.Dy())}
-	for y := 0; y < f.H; y++ {
-		for x := 0; x < f.W; x++ {
-			r, _, _, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			f.Pix[y*f.W+x] = uint8(r >> 8)
+	switch im := img.(type) {
+	case *image.NRGBA:
+		copyRed(f, im.Pix, im.Stride, im.PixOffset(b.Min.X, b.Min.Y))
+	case *image.RGBA:
+		// Premultiplied; equal to the straight values while alpha is 255,
+		// which holds for all seven test screenshots.
+		copyRed(f, im.Pix, im.Stride, im.PixOffset(b.Min.X, b.Min.Y))
+	default:
+		for y := 0; y < f.H; y++ {
+			for x := 0; x < f.W; x++ {
+				r, _, _, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+				f.Pix[y*f.W+x] = uint8(r >> 8)
+			}
 		}
 	}
 	return f
+}
+
+// copyRed copies the red byte of each 4-byte pixel, row by row.
+func copyRed(f redFrame, pix []uint8, stride, offset int) {
+	for y := 0; y < f.H; y++ {
+		row := pix[offset+y*stride:]
+		for x := 0; x < f.W; x++ {
+			f.Pix[y*f.W+x] = row[x*4]
+		}
+	}
 }
 
 // The expected values were read independently of loadRed (Python Pillow).
