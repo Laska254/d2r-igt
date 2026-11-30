@@ -1,0 +1,73 @@
+# Both checks block the pull request: every new or changed line and the whole
+# project must be covered (F9 in go-practices.md).
+coverage:
+  status:
+    project:
+      default:
+        target: 100%
+        threshold: 0%
+        informational: false
+    patch:
+      default:
+        target: 100%
+        threshold: 0%
+        informational: false
+
+comment:
+  layout: "header, diff, components, files, footer"
+  require_changes: false
+
+# One component per package: the PR comment shows coverage per package. A new
+# package needs a new entry here. No statuses are set on components, so they
+# add no checks and relax none.
+component_management:
+  individual_components:
+    - component_id: cmd-d2r-igt
+      name: cmd/d2r-igt
+      paths:
+        - "cmd/d2r-igt/**"
+    - component_id: capture
+      name: internal/capture
+      paths:
+        - "internal/capture/**"
+    - component_id: detect
+      name: internal/detect
+      paths:
+        - "internal/detect/**"
+    - component_id: instance
+      name: internal/instance
+      paths:
+        - "internal/instance/**"
+    - component_id: obsws
+      name: internal/obsws
+      paths:
+        - "internal/obsws/**"
+    - component_id: phone
+      name: internal/phone
+      paths:
+        - "internal/phone/**"
+    - component_id: saves
+      name: internal/saves
+      paths:
+        - "internal/saves/**"
+    - component_id: timer
+      name: internal/timer
+      paths:
+        - "internal/timer/**"
+    - component_id: tracker
+      name: internal/tracker
+      paths:
+        - "internal/tracker/**"
+
+# Code no Linux test can reach. Each entry needs a reason.
+ignore:
+  # main() is one line: os.Exit(run(...)); run is tested.
+  - "cmd/*/main.go"
+  # WebAssembly Auto Splitter: runs only inside the OBS LiveSplit One plugin;
+  # the non-wasm build (main_other.go) only prints how to build the Auto
+  # Splitter and exits; it holds no logic worth a test.
+  - "cmd/d2r-igt-autosplitter"
+  # Windows-only code: the Linux runner cannot run it.
+  - "**/*_windows.go"
+  # macOS-only code: the Linux runner cannot run it.
+  - "**/*_darwin.go"
