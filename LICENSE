@@ -24,8 +24,10 @@ SOFTWARE.
 
 Diablo.run
 
-Loading Screen detection is a port of Diablo.run's client
-(https://github.com/DiabloRun/diablorun-d2r-client), used under its license:
+Loading Screen detection is a port of Diablo.run's client, and the test
+screenshots in internal/detect/testdata/ come from the same repository
+(https://github.com/DiabloRun/diablorun-d2r-client); both are used under its
+license:
 
 MIT License
 

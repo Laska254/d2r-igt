@@ -5,7 +5,8 @@ These seven PNGs are the reference screenshots from the test suite of
 the Diablo.run client. They are copied unchanged so Load Removal is checked
 against the same cases Diablo.run uses.
 
-License: MIT, Copyright (c) Leede OÜ.
+License: MIT, Copyright (c) Leede OÜ; the full text is in the Diablo.run section of
+[LICENSE](../../../LICENSE).
 
 | File | Shows | Graphics |
 |---|---|---|
