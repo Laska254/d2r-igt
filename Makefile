@@ -11,7 +11,7 @@ autosplitter:
 	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o d2r-igt-autosplitter.wasm ./cmd/d2r-igt-autosplitter
 
 test:
-	go test -race ./...
+	go test -race -covermode=atomic -coverprofile=coverage.out ./...
 
 vet:
 	go vet ./...
@@ -25,7 +25,7 @@ cross:
 	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o /dev/null ./cmd/d2r-igt-autosplitter
 
 clean:
-	rm -f d2r-igt d2r-igt.exe d2r-igt-autosplitter.wasm
+	rm -f d2r-igt d2r-igt.exe d2r-igt-autosplitter.wasm coverage.out
 	rm -rf dist
 
 # Exactly what CI runs.
