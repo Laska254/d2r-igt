@@ -1,0 +1,30 @@
+# Never download a newer Go: everything builds with the local Go 1.24.
+export GOTOOLCHAIN := local
+
+.PHONY: build autosplitter test vet cross clean ci
+
+build:
+	go build -o d2r-igt ./cmd/d2r-igt
+
+# Auto Splitter for the OBS LiveSplit One plugin.
+autosplitter:
+	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o d2r-igt-autosplitter.wasm ./cmd/d2r-igt-autosplitter
+
+test:
+	go test -race ./...
+
+vet:
+	go vet ./...
+
+# Compile-check every supported OS.
+cross:
+	GOOS=linux go build -o /dev/null ./cmd/d2r-igt
+	GOOS=windows go build -o /dev/null ./cmd/d2r-igt
+	GOOS=darwin go build -o /dev/null ./cmd/d2r-igt
+
+clean:
+	rm -f d2r-igt d2r-igt.exe d2r-igt-autosplitter.wasm
+	rm -rf dist
+
+# Exactly what CI runs.
+ci: vet test build cross
