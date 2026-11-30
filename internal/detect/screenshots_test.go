@@ -8,15 +8,16 @@ import (
 	"testing"
 )
 
-// redFrame is a screenshot reduced to its red channel: Pix holds W*H values,
-// row by row, so the pixel at (x, y) is Pix[y*W+x].
+// redFrame is a screenshot reduced to its red channel: Pix holds
+// Width*Height values, row by row, so the pixel at (column, row) is
+// Pix[row*Width+column].
 type redFrame struct {
-	W, H int
-	Pix  []uint8
+	Width, Height int
+	Pix           []uint8
 }
 
-// At returns the red value of the pixel at (x, y).
-func (f redFrame) At(x, y int) uint8 { return f.Pix[y*f.W+x] }
+// At returns the red value of the pixel at (column, row).
+func (frame redFrame) At(column, row int) uint8 { return frame.Pix[row*frame.Width+column] }
 
 // loadRed reads testdata/name and returns its red channel.
 func loadRed(t testing.TB, name string) redFrame {
@@ -30,32 +31,32 @@ func loadRed(t testing.TB, name string) redFrame {
 	if err != nil {
 		t.Fatalf("decode %s: %v", name, err)
 	}
-	b := img.Bounds()
-	f := redFrame{W: b.Dx(), H: b.Dy(), Pix: make([]uint8, b.Dx()*b.Dy())}
-	switch im := img.(type) {
+	bounds := img.Bounds()
+	frame := redFrame{Width: bounds.Dx(), Height: bounds.Dy(), Pix: make([]uint8, bounds.Dx()*bounds.Dy())}
+	switch decoded := img.(type) {
 	case *image.NRGBA:
-		copyRed(f, im.Pix, im.Stride, im.PixOffset(b.Min.X, b.Min.Y))
+		copyRed(frame, decoded.Pix, decoded.Stride, decoded.PixOffset(bounds.Min.X, bounds.Min.Y))
 	case *image.RGBA:
 		// Premultiplied; equal to the straight values while alpha is 255,
 		// which holds for all seven test screenshots.
-		copyRed(f, im.Pix, im.Stride, im.PixOffset(b.Min.X, b.Min.Y))
+		copyRed(frame, decoded.Pix, decoded.Stride, decoded.PixOffset(bounds.Min.X, bounds.Min.Y))
 	default:
-		for y := 0; y < f.H; y++ {
-			for x := 0; x < f.W; x++ {
-				r, _, _, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
-				f.Pix[y*f.W+x] = uint8(r >> 8)
+		for row := 0; row < frame.Height; row++ {
+			for column := 0; column < frame.Width; column++ {
+				red, _, _, _ := img.At(bounds.Min.X+column, bounds.Min.Y+row).RGBA()
+				frame.Pix[row*frame.Width+column] = uint8(red >> 8)
 			}
 		}
 	}
-	return f
+	return frame
 }
 
 // copyRed copies the red byte of each 4-byte pixel, row by row.
-func copyRed(f redFrame, pix []uint8, stride, offset int) {
-	for y := 0; y < f.H; y++ {
-		row := pix[offset+y*stride:]
-		for x := 0; x < f.W; x++ {
-			f.Pix[y*f.W+x] = row[x*4]
+func copyRed(frame redFrame, pix []uint8, stride, offset int) {
+	for row := 0; row < frame.Height; row++ {
+		line := pix[offset+row*stride:]
+		for column := 0; column < frame.Width; column++ {
+			frame.Pix[row*frame.Width+column] = line[column*4]
 		}
 	}
 }
@@ -63,10 +64,10 @@ func copyRed(f redFrame, pix []uint8, stride, offset int) {
 // The expected values were read independently of loadRed (Python Pillow).
 func TestLoadRedReadsEveryScreenshot(t *testing.T) {
 	tests := []struct {
-		file string
-		w, h int
-		x, y int
-		red  uint8
+		file          string
+		width, height int
+		column, row   int
+		red           uint8
 	}{
 		{"1280x720-door.png", 1280, 720, 640, 360, 250},
 		{"1280x720-logo.png", 1280, 720, 1238, 614, 255},
@@ -78,15 +79,15 @@ func TestLoadRedReadsEveryScreenshot(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.file, func(t *testing.T) {
-			f := loadRed(t, tc.file)
-			if f.W != tc.w || f.H != tc.h {
-				t.Fatalf("size = %dx%d, want %dx%d", f.W, f.H, tc.w, tc.h)
+			frame := loadRed(t, tc.file)
+			if frame.Width != tc.width || frame.Height != tc.height {
+				t.Fatalf("size = %dx%d, want %dx%d", frame.Width, frame.Height, tc.width, tc.height)
 			}
-			if len(f.Pix) != tc.w*tc.h {
-				t.Fatalf("len(Pix) = %d, want %d", len(f.Pix), tc.w*tc.h)
+			if len(frame.Pix) != tc.width*tc.height {
+				t.Fatalf("len(Pix) = %d, want %d", len(frame.Pix), tc.width*tc.height)
 			}
-			if got := f.At(tc.x, tc.y); got != tc.red {
-				t.Errorf("red at (%d,%d) = %d, want %d", tc.x, tc.y, got, tc.red)
+			if got := frame.At(tc.column, tc.row); got != tc.red {
+				t.Errorf("red at (%d,%d) = %d, want %d", tc.column, tc.row, got, tc.red)
 			}
 		})
 	}
