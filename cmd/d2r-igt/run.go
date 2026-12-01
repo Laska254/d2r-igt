@@ -1,30 +1,55 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/Laska254/d2r-igt/internal/capture"
+	"github.com/Laska254/d2r-igt/internal/tracker"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// run parses args and returns the exit code.
+// run parses args, watches the game until SIGINT or SIGTERM and returns the
+// exit code.
 func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("d2r-igt", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	showVersion := fs.Bool("version", false, "print the version and exit")
-	if err := fs.Parse(args); err != nil {
+	cfg, err := parseFlags(args, stderr)
+	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if *showVersion {
+	if cfg.version {
 		fmt.Fprintln(stdout, "d2r-igt", version)
 		return 0
 	}
-	fmt.Fprintln(stderr, "d2r-igt", version+": Load Removal is not implemented yet")
+	log, closeLog, err := newLogger(cfg.logPath, cfg.verbose, stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "d2r-igt:", err)
+		return 1
+	}
+	defer reportClose(closeLog, stderr)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Info("d2r-igt started", "version", version)
+	watch(ctx, log, cfg, capture.Open, tracker.New(log, true))
+	log.Info("d2r-igt stopped")
 	return 0
+}
+
+// reportClose closes the log and says on stderr when that fails, since the
+// last log lines may then be lost.
+func reportClose(closeLog func() error, stderr io.Writer) {
+	if err := closeLog(); err != nil {
+		fmt.Fprintln(stderr, "d2r-igt: closing the log:", err)
+	}
 }
