@@ -1,0 +1,25 @@
+package capture
+
+import (
+	"os"
+	"os/exec"
+	"testing"
+)
+
+// The package builds on every OS d2r-igt ships for. Outside Linux, Open
+// says capture is not implemented there yet.
+func TestBuildsForWindowsAndDarwin(t *testing.T) {
+	gotool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("the go command is not on PATH")
+	}
+	for _, goos := range []string{"windows", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			build := exec.Command(gotool, "vet", ".")
+			build.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=amd64", "CGO_ENABLED=0")
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Errorf("GOOS=%s go vet: %v\n%s", goos, err, out)
+			}
+		})
+	}
+}
