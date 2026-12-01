@@ -1,0 +1,118 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// defaultTitle is the Game Window's title, as D2R sets it: the -title default.
+const defaultTitle = "Diablo II: Resurrected"
+
+// defaultOpenRetry is how long the loop waits between attempts to open the
+// Game Window.
+const defaultOpenRetry = 3 * time.Second
+
+// defaultRefreshEvery is how often, at most, a Check re-reads the Game
+// Window's size when nothing went wrong (ADR-0001: a Check stays at two round
+// trips, so the size read is not part of every Check).
+const defaultRefreshEvery = time.Second
+
+// config is what the flags set.
+type config struct {
+	// version is -version: print the version and exit.
+	version bool
+	// interval is -interval: the time between Checks.
+	interval time.Duration
+	// step is -step: read every step-th pixel line of the Game Window.
+	step int
+	// title is -title: the Game Window's title.
+	title string
+	// logPath is -log: the log file; empty logs to standard error.
+	logPath string
+	// stats is -stats: log the average Check cost this often; 0 is off.
+	stats time.Duration
+	// verbose is -v: log at debug level.
+	verbose bool
+	// openRetry is the time between attempts to open the Game Window. It is
+	// not a flag: parseFlags sets it to defaultOpenRetry.
+	openRetry time.Duration
+	// refreshEvery is how often, at most, the loop re-reads the Game
+	// Window's size outside the first Check on a window and the Check after
+	// a failed one. It is not a flag: parseFlags sets it to
+	// defaultRefreshEvery.
+	refreshEvery time.Duration
+}
+
+// parseFlags reads the flags in args, writing usage and errors to stderr. It
+// returns flag.ErrHelp for -h, and an error for an unknown flag, a value out
+// of range (-interval or -step below 1, -stats below 0) or any argument that
+// is not a flag.
+func parseFlags(args []string, stderr io.Writer) (config, error) {
+	cfg := config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery}
+	fs := flag.NewFlagSet("d2r-igt", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.BoolVar(&cfg.version, "version", false, "print the version and exit")
+	fs.DurationVar(&cfg.interval, "interval", 50*time.Millisecond, "time between Checks for a Loading Screen")
+	fs.IntVar(&cfg.step, "step", 2, "read every n-th pixel line of the Game Window (1 = all; higher is lighter but less tested)")
+	fs.StringVar(&cfg.title, "title", defaultTitle, "title of the Game Window")
+	fs.StringVar(&cfg.logPath, "log", "", "log file (default: standard error)")
+	fs.DurationVar(&cfg.stats, "stats", 0, "log the average Check cost this often (0 = off)")
+	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
+	if err := fs.Parse(args); err != nil {
+		return config{}, err
+	}
+	var invalid error
+	switch {
+	case fs.NArg() > 0:
+		invalid = fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	case cfg.interval <= 0:
+		invalid = fmt.Errorf("-interval must be above 0, got %v", cfg.interval)
+	case cfg.step < 1:
+		invalid = fmt.Errorf("-step must be 1 or more, got %d", cfg.step)
+	case cfg.stats < 0:
+		invalid = fmt.Errorf("-stats must be 0 or more, got %v", cfg.stats)
+	}
+	if invalid != nil {
+		fmt.Fprintln(stderr, invalid)
+		fs.Usage()
+		return config{}, invalid
+	}
+	return cfg, nil
+}
+
+// newLogger returns the logger the flags ask for: to the file at path (its
+// folder is created when missing), or to stderr when path is empty; at debug
+// level when verbose. closeLog closes the file and is never nil.
+func newLogger(path string, verbose bool, stderr io.Writer) (log *slog.Logger, closeLog func() error, err error) {
+	level := slog.LevelInfo
+	if verbose {
+		level = slog.LevelDebug
+	}
+	out, closeLog := stderr, func() error { return nil }
+	if path != "" {
+		file, err := openLogFile(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		out, closeLog = file, file.Close
+	}
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level})), closeLog, nil
+}
+
+// openLogFile opens the log file at path for appending, creating it and its
+// folder when missing.
+func openLogFile(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("log file: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("log file: %w", err)
+	}
+	return file, nil
+}
