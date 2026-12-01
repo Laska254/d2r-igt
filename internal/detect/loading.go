@@ -31,9 +31,9 @@ const darkThreshold = 20
 // counted.
 const leftMarginStart = 1
 
-// Probe points, in thousandths of the frame (Diablo.run). The centre box is
-// probed at two points on the diagonal, the logo at two points in the
-// bottom-right corner; the logo's rows are measured below the title bar.
+// Probe points, in thousandths of the game area (Diablo.run). The centre box
+// is probed at two points on the diagonal, the logo at two points in the
+// bottom-right corner.
 const (
 	centreNear       = 375 // first centre probe, x and y
 	centreFar        = 625 // second centre probe, x and y
@@ -44,9 +44,17 @@ const (
 	probeDenominator = 1000
 )
 
-// Centre box margins, as shares of the height below the title bar
-// (Diablo.run): 0.3 dark above and below, and a box as wide as 0.7375 of the
-// height (current graphics) or 0.425 (legacy graphics).
+// borderPercent is the widest light border Loading skips on the left, right
+// and bottom edges, in percent of the frame's width (left, right) or height
+// (bottom), rounded up. Wine's Windowed border is at most about 1.2 logical
+// pixels at any Windowed resolution D2R offers, so 2% leaves room for rounding
+// and averaging. Lit scenery wider than this at an edge is not skipped;
+// narrower light at an edge may be skipped, which only moves the probes.
+const borderPercent = 2
+
+// Centre box margins, as shares of the game area's height (Diablo.run): 0.3
+// dark above and below, and a box as wide as 0.7375 of the height (current
+// graphics) or 0.425 (legacy graphics).
 const (
 	centreMargin          = 0.3
 	centreMarginTolerance = 0.075
@@ -55,8 +63,9 @@ const (
 	boxRatioTolerance     = 0.1
 )
 
-// Logo margins (Diablo.run): dark 0.82 of the height above it and 0.1 below,
-// 0.9 of the width left of it and 0.045 right.
+// Logo margins (Diablo.run), as shares of the game area: dark 0.82 of the
+// height above it and 0.1 below, 0.9 of the width left of it and 0.045
+// right.
 const (
 	logoTopMargin    = 0.82
 	logoBottomMargin = 0.1
@@ -67,65 +76,136 @@ const (
 
 // Loading reports whether the frame shows a Loading Screen: the dark box in
 // the centre, in the current or the legacy-graphics look, or the logo in the
-// bottom-right corner.
+// bottom-right corner. It looks inside the game area: the frame without a
+// light title bar on top or a light border on the left, right and bottom,
+// such as the frame Wine draws around a Windowed Game Window.
 func Loading(frame Frame) bool {
 	width, height := frame.Size()
 	if width <= 0 || height <= 0 {
 		return false
 	}
-	// A window capture may include a light title bar: skip it.
-	titleBar := firstDark(frame.Column(width / 2))
-	if titleBar >= height {
+	// The middle column and row find the game area; they come in the first
+	// batch, the probes' lines in the second (ADR-0001).
+	middleColumn, middleRow := width/2, height/2
+	batch, batched := frame.(prefetcher)
+	if batched {
+		batch.Prefetch([]int{middleColumn}, []int{middleRow})
+	}
+	area, ok := findGameArea(frame, width, height, middleColumn, middleRow)
+	if !ok {
 		return false
 	}
-	area := gameArea{frame: frame, width: width, height: height, titleBar: titleBar}
-	innerHeight := height - titleBar
 
-	nearColumn, nearRow := width*centreNear/probeDenominator, height*centreNear/probeDenominator
-	farColumn, farRow := width*centreFar/probeDenominator, height*centreFar/probeDenominator
-	nearLogoColumn, nearLogoRow := width*logoNearColumn/probeDenominator, titleBar+innerHeight*logoNearRow/probeDenominator
-	farLogoColumn, farLogoRow := width*logoFarColumn/probeDenominator, titleBar+innerHeight*logoFarRow/probeDenominator
-	if batch, ok := frame.(prefetcher); ok {
+	nearColumn, nearRow := area.column(centreNear), area.row(centreNear)
+	farColumn, farRow := area.column(centreFar), area.row(centreFar)
+	nearLogoColumn, nearLogoRow := area.column(logoNearColumn), area.row(logoNearRow)
+	farLogoColumn, farLogoRow := area.column(logoFarColumn), area.row(logoFarRow)
+	if batched {
 		batch.Prefetch(
 			[]int{nearColumn, farColumn, nearLogoColumn, farLogoColumn},
 			[]int{nearRow, farRow, nearLogoRow, farLogoRow},
 		)
 	}
 
-	return area.centreBox(nearColumn, nearRow) ||
+	// The middle column and row, already fetched, also probe the centre
+	// box: on a small legacy box the near probe may only graze it.
+	return area.centreBox(middleColumn, middleRow) ||
+		area.centreBox(nearColumn, nearRow) ||
 		area.centreBox(farColumn, farRow) ||
 		area.logo(nearLogoColumn, nearLogoRow) ||
 		area.logo(farLogoColumn, farLogoRow)
 }
 
 // prefetcher is a Frame that can fetch many lines in one batch, such as a
-// SampledFrame: Loading asks for every line it may read at once, so a Check
-// is at most two round trips (ADR-0001).
+// SampledFrame: Loading asks for every line it may read in at most two
+// batches, so a Check is at most two round trips (ADR-0001).
 type prefetcher interface {
 	Prefetch(columns, rows []int)
 }
 
-// gameArea is a frame with the height of its title bar, if any.
+// gameArea is the part of a frame the game draws: the frame without the
+// light title bar and border around it, if any. top, left, right and bottom
+// are how many lines of the frame each edge skips.
 type gameArea struct {
-	frame         Frame
-	width, height int
-	titleBar      int
+	frame                    Frame
+	width, height            int
+	top, left, right, bottom int
 }
 
-// margins are the dark lengths, in pixels, from each edge of a probe's column
-// and row to the nearest bright pixel on that line; the top is measured below
-// the title bar.
+// findGameArea measures the title bar on the middle column and the light
+// border on the middle row (left, right) and the middle column (bottom). A
+// border wider than borderPercent of the frame is lit scenery, not a border,
+// and is not skipped. It reports false when the middle column has no dark
+// pixel.
+func findGameArea(frame Frame, width, height, middleColumn, middleRow int) (gameArea, bool) {
+	column, row := frame.Column(middleColumn), frame.Row(middleRow)
+	top := firstDark(column)
+	if top >= height {
+		return gameArea{}, false
+	}
+	area := gameArea{frame: frame, width: width, height: height, top: top}
+	// A middle row with no dark pixel has no border to find.
+	if light := firstDark(row); light < width {
+		area.left = border(light, width)
+		area.right = border(lightFromEnd(row), width)
+	}
+	// The middle column's first dark pixel ends the title bar, so a bottom
+	// border always leaves a game area at least one row high.
+	area.bottom = border(lightFromEnd(column[top:]), height)
+	return area, true
+}
+
+// border returns the light lines at an edge as a border to skip, or 0 when
+// they are more than borderPercent of side, rounded up.
+func border(light, side int) int {
+	if light > (side*borderPercent+99)/100 {
+		return 0
+	}
+	return light
+}
+
+// lightFromEnd returns how many values at the end of line are light.
+func lightFromEnd(line []uint8) int {
+	return len(line) - lastDarkFromEnd(line)
+}
+
+// lastDarkFromEnd returns the index after the last dark value, or 0.
+func lastDarkFromEnd(line []uint8) int {
+	for index := len(line) - 1; index >= 0; index-- {
+		if line[index] <= darkThreshold {
+			return index + 1
+		}
+	}
+	return 0
+}
+
+// innerWidth and innerHeight are the game area's size.
+func (area gameArea) innerWidth() int  { return area.width - area.left - area.right }
+func (area gameArea) innerHeight() int { return area.height - area.top - area.bottom }
+
+// column returns the frame column at thousandths of the game area's width.
+func (area gameArea) column(thousandths int) int {
+	return area.left + area.innerWidth()*thousandths/probeDenominator
+}
+
+// row returns the frame row at thousandths of the game area's height.
+func (area gameArea) row(thousandths int) int {
+	return area.top + area.innerHeight()*thousandths/probeDenominator
+}
+
+// margins are the dark lengths, in pixels, from each edge of the game area,
+// along a probe's column and row, to the nearest bright pixel on that line.
 type margins struct {
 	top, bottom, left, right int
 }
 
-// measure returns the dark lengths from each edge of the column and row
-// through (column, row) to the nearest bright pixel; the top is measured
-// below the title bar.
+// measure returns the dark lengths from each edge of the game area, along
+// the column and row through (column, row), to the nearest bright pixel.
 func (area gameArea) measure(column, row int) margins {
-	columnLine, rowLine := area.frame.Column(column), area.frame.Row(row)
+	columnLine := area.frame.Column(column)[area.top : area.height-area.bottom]
+	rowLine := area.frame.Row(row)[area.left : area.width-area.right]
 	return margins{
-		top:    firstBright(columnLine, area.titleBar) - area.titleBar,
+		top:    firstBright(columnLine, 0),
 		bottom: lastBrightFromEnd(columnLine),
 		left:   firstBright(rowLine, leftMarginStart),
 		right:  lastBrightFromEnd(rowLine),
@@ -136,8 +216,8 @@ func (area gameArea) measure(column, row int) margins {
 // Screen's centre box.
 func (area gameArea) centreBox(column, row int) bool {
 	found := area.measure(column, row)
-	innerHeight := float64(area.height - area.titleBar)
-	boxRatio := float64(area.width-found.left-found.right) / innerHeight
+	innerHeight := float64(area.innerHeight())
+	boxRatio := float64(area.innerWidth()-found.left-found.right) / innerHeight
 	return near(float64(found.top)/innerHeight, centreMargin, centreMarginTolerance) &&
 		near(float64(found.bottom)/innerHeight, centreMargin, centreMarginTolerance) &&
 		(near(boxRatio, currentBoxRatio, boxRatioTolerance) ||
@@ -148,12 +228,11 @@ func (area gameArea) centreBox(column, row int) bool {
 // logo in the bottom-right corner.
 func (area gameArea) logo(column, row int) bool {
 	found := area.measure(column, row)
-	innerHeight := float64(area.height - area.titleBar)
-	width := float64(area.width)
+	innerHeight, innerWidth := float64(area.innerHeight()), float64(area.innerWidth())
 	return near(float64(found.top)/innerHeight, logoTopMargin, logoTolerance) &&
 		near(float64(found.bottom)/innerHeight, logoBottomMargin, logoTolerance) &&
-		near(float64(found.left)/width, logoLeftMargin, logoTolerance) &&
-		near(float64(found.right)/width, logoRightMargin, logoTolerance)
+		near(float64(found.left)/innerWidth, logoLeftMargin, logoTolerance) &&
+		near(float64(found.right)/innerWidth, logoRightMargin, logoTolerance)
 }
 
 // near reports whether value is within tolerance of want, exclusive.
