@@ -98,9 +98,9 @@ func TestSampledFrameMatchesDiabloRunAtSteps1To3(t *testing.T) {
 	}
 }
 
-// A Check is at most two round trips (ADR-0001): the centre column that
-// finds the title bar, then every other line in one batch. It never comes
-// near a whole frame.
+// A Check is at most two round trips (ADR-0001): the middle column and the
+// middle row, which find the title bar and any Wine border, then every other
+// line in one batch. It never comes near a whole frame.
 func TestSampledCheckMakesAtMostTwoBatches(t *testing.T) {
 	for _, screenshot := range screenshots {
 		pixels := loadRed(t, screenshot.file)
@@ -110,14 +110,40 @@ func TestSampledCheckMakesAtMostTwoBatches(t *testing.T) {
 				if got := Loading(NewSampledFrame(source, step)); got != screenshot.loading {
 					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 				}
-				if batches := len(source.batches); batches < 1 || batches > 2 {
-					t.Errorf("Check made %d batches, want 1 or 2", batches)
-				}
-				if pixels, whole := source.pixelsAsked(), source.width*source.height; pixels > whole/10 {
-					t.Errorf("Check asked for %d pixels, want at most a tenth of the %d in the window", pixels, whole)
-				}
+				checkCheckBatches(t, source)
 			})
 		}
+	}
+}
+
+// checkCheckBatches checks the batches of one Check: one or two, the first
+// holding the middle logical column and the middle logical row, and a tenth
+// of the window at most in all.
+func checkCheckBatches(t *testing.T, source *fakeSource) {
+	t.Helper()
+	if batches := len(source.batches); batches < 1 || batches > 2 {
+		t.Errorf("Check made %d batches, want 1 or 2", batches)
+	}
+	if pixels, whole := source.pixelsAsked(), source.width*source.height; pixels > whole/10 {
+		t.Errorf("Check asked for %d pixels, want at most a tenth of the %d in the window", pixels, whole)
+	}
+	if len(source.batches) == 0 {
+		return
+	}
+	width, height := LogicalSize(source.width, source.height)
+	columnStart, columnEnd := block(width/2, source.width, width)
+	rowStart, rowEnd := block(height/2, source.height, height)
+	var middleColumn, middleRow bool
+	for _, rect := range source.batches[0] {
+		if rect.Dx() == 1 && rect.Dy() == source.height && rect.Min.X >= columnStart && rect.Min.X < columnEnd {
+			middleColumn = true
+		}
+		if rect.Dy() == 1 && rect.Dx() == source.width && rect.Min.Y >= rowStart && rect.Min.Y < rowEnd {
+			middleRow = true
+		}
+	}
+	if !middleColumn || !middleRow {
+		t.Errorf("first batch %v reads the middle column: %v, the middle row: %v; want both", source.batches[0], middleColumn, middleRow)
 	}
 }
 
@@ -475,13 +501,24 @@ func TestSampledFrameKeepsTheFirstError(t *testing.T) {
 type prefetchFrame struct {
 	*pixelFrame
 	prefetches                        int
+	calls                             []prefetchCall
 	prefetchedColumns, prefetchedRows map[int]bool
 	readsBeforePrefetch               int
 	unprefetchedAfterward             []string
 }
 
+// prefetchCall is the lines of one Prefetch call.
+type prefetchCall struct {
+	columns, rows []int
+}
+
+func newPrefetchFrame(frame *pixelFrame) *prefetchFrame {
+	return &prefetchFrame{pixelFrame: frame, prefetchedColumns: map[int]bool{}, prefetchedRows: map[int]bool{}}
+}
+
 func (frame *prefetchFrame) Prefetch(columns, rows []int) {
 	frame.prefetches++
+	frame.calls = append(frame.calls, prefetchCall{columns: slices.Clone(columns), rows: slices.Clone(rows)})
 	for _, column := range columns {
 		if column < 0 || column >= frame.Width {
 			frame.t.Errorf("Prefetch of column %d outside a frame %d wide", column, frame.Width)
@@ -515,25 +552,40 @@ func (frame *prefetchFrame) read(line string, prefetched bool) {
 	}
 }
 
-// Loading prefetches, in one call, every line it reads after the centre
-// column that finds the title bar, so a SampledFrame needs two batches.
+// Loading prefetches every line it reads, in at most two calls, so a
+// SampledFrame needs at most two batches: the first call holds the middle
+// column and the middle row (title bar and Wine border), the second the
+// lines through the probes. Plain and Wine-framed screenshots alike.
 func TestLoadingPrefetchesTheLinesItReads(t *testing.T) {
 	for _, screenshot := range screenshots {
-		t.Run(screenshot.file, func(t *testing.T) {
-			frame := &prefetchFrame{pixelFrame: logicalFrame(t, screenshot.file), prefetchedColumns: map[int]bool{}, prefetchedRows: map[int]bool{}}
-			if got := Loading(frame); got != screenshot.loading {
-				t.Errorf("Loading = %v, want %v", got, screenshot.loading)
-			}
-			if frame.prefetches != 1 {
-				t.Errorf("Prefetch called %d times, want once", frame.prefetches)
-			}
-			if frame.readsBeforePrefetch > 1 {
-				t.Errorf("read %d lines before Prefetch, want at most the centre column", frame.readsBeforePrefetch)
-			}
-			if len(frame.unprefetchedAfterward) > 0 {
-				t.Errorf("read lines that were not prefetched: %v", frame.unprefetchedAfterward)
-			}
-		})
+		for _, framed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/framed %v", screenshot.file, framed), func(t *testing.T) {
+				pixels := loadRed(t, screenshot.file)
+				if framed {
+					pixels = wineFramed(pixels)
+				}
+				frame := newPrefetchFrame(downscale(t, pixels))
+				if got := Loading(frame); got != screenshot.loading {
+					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
+				}
+				if frame.prefetches < 1 || frame.prefetches > 2 {
+					t.Errorf("Prefetch called %d times, want once or twice", frame.prefetches)
+				}
+				if frame.readsBeforePrefetch > 0 {
+					t.Errorf("read %d lines before the first Prefetch, want none", frame.readsBeforePrefetch)
+				}
+				if len(frame.calls) > 0 {
+					first := frame.calls[0]
+					if !slices.Contains(first.columns, frame.Width/2) || !slices.Contains(first.rows, frame.Height/2) {
+						t.Errorf("first Prefetch(%v, %v), want it to hold column %d and row %d",
+							first.columns, first.rows, frame.Width/2, frame.Height/2)
+					}
+				}
+				if len(frame.unprefetchedAfterward) > 0 {
+					t.Errorf("read lines that were not prefetched: %v", frame.unprefetchedAfterward)
+				}
+			})
+		}
 	}
 }
 

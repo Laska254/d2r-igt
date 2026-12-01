@@ -82,7 +82,13 @@ func (frame *pixelFrame) fill(left, top, right, bottom int, red uint8) {
 // pixel the average of the screenshot pixels behind it.
 func logicalFrame(t testing.TB, file string) *pixelFrame {
 	t.Helper()
-	screenshot := loadRed(t, file)
+	return downscale(t, loadRed(t, file))
+}
+
+// downscale scales a screenshot to LogicalSize, each logical pixel the
+// average of the screenshot pixels behind it.
+func downscale(t testing.TB, screenshot redFrame) *pixelFrame {
+	t.Helper()
 	width, height := LogicalSize(screenshot.Width, screenshot.Height)
 	frame := newPixelFrame(t, width, height)
 	for row := 0; row < height; row++ {
@@ -116,9 +122,10 @@ func TestLoadingMatchesDiabloRunOnEveryScreenshot(t *testing.T) {
 }
 
 // A Check stays cheap (ADR-0001): Loading reads a handful of lines, never
-// the whole frame, and nothing outside it.
+// the whole frame, and nothing outside it: the middle column and row, and
+// the lines through its four probes.
 func TestLoadingReadsOnlyAFewLines(t *testing.T) {
-	const maxColumns, maxRows = 5, 4
+	const maxColumns, maxRows = 5, 5
 	for _, screenshot := range screenshots {
 		t.Run(screenshot.file, func(t *testing.T) {
 			frame := logicalFrame(t, screenshot.file)
