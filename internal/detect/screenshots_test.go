@@ -38,7 +38,7 @@ func loadRed(t testing.TB, name string) redFrame {
 		copyRed(frame, decoded.Pix, decoded.Stride, decoded.PixOffset(bounds.Min.X, bounds.Min.Y))
 	case *image.RGBA:
 		// Premultiplied; equal to the straight values while alpha is 255,
-		// which holds for all seven test screenshots.
+		// which holds for every test screenshot.
 		copyRed(frame, decoded.Pix, decoded.Stride, decoded.PixOffset(bounds.Min.X, bounds.Min.Y))
 	default:
 		for row := 0; row < frame.Height; row++ {
@@ -76,6 +76,12 @@ func TestLoadRedReadsEveryScreenshot(t *testing.T) {
 		{"2560x1440-4-tick-screen-space-door.png", 2560, 1440, 1280, 720, 251},
 		{"2560x1440-4-tick-screen-space-black-logo.png", 2560, 1440, 2488, 1256, 255},
 		{"2560x1440-4-tick-screen-space-dark-area.png", 2560, 1440, 1280, 720, 255},
+		{"2560x1440-door.png", 2560, 1440, 1280, 720, 248},
+		{"2560x1440-logo.png", 2560, 1440, 2377, 1186, 217},
+		{"3840x2160-door.png", 3840, 2160, 1920, 1080, 250},
+		{"3840x2160-door-closed.png", 3840, 2160, 1920, 1080, 3},
+		{"3840x2160-legacy.png", 3840, 2160, 1920, 1080, 255},
+		{"3840x2160-logo.png", 3840, 2160, 3565, 1780, 203},
 	}
 	for _, tc := range tests {
 		t.Run(tc.file, func(t *testing.T) {

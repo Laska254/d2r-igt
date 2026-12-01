@@ -11,7 +11,9 @@ import (
 )
 
 // screenshots are Diablo.run's reference screenshots with Diablo.run's
-// answers (see testdata/README.md).
+// answers, then six d2r-lrt-windows captures at 2560x1440 and 3840x2160
+// (see testdata/README.md). 3840x2160-door-closed.png is the first door
+// frame of a Loading Screen, the doorway still dark.
 var screenshots = []struct {
 	file    string
 	loading bool
@@ -23,6 +25,12 @@ var screenshots = []struct {
 	{"2560x1440-4-tick-screen-space-door.png", true},
 	{"2560x1440-4-tick-screen-space-black-logo.png", true},
 	{"2560x1440-4-tick-screen-space-dark-area.png", false},
+	{"2560x1440-door.png", true},
+	{"2560x1440-logo.png", true},
+	{"3840x2160-door.png", true},
+	{"3840x2160-door-closed.png", true},
+	{"3840x2160-legacy.png", true},
+	{"3840x2160-logo.png", true},
 }
 
 // pixelFrame is a Frame held in memory: Pix holds Width*Height red values,

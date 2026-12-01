@@ -1,6 +1,6 @@
 # Test screenshots
 
-These seven PNGs are the reference screenshots from the test suite of
+The first seven PNGs are the reference screenshots from the test suite of
 [diablorun-d2r-client](https://github.com/DiabloRun/diablorun-d2r-client),
 the Diablo.run client. They are copied unchanged so Load Removal is checked
 against the same cases Diablo.run uses.
@@ -19,3 +19,25 @@ License: MIT, Copyright (c) Leede OÜ; the full text is in the Diablo.run sectio
 | `2560x1440-4-tick-screen-space-dark-area.png` | playing | current |
 
 The file name starts with the size of the Game Window in pixels.
+
+## d2r-lrt-windows captures
+
+Six more 16:9 captures at 2560x1440 and 3840x2160, from the `test/` folder of
+[d2r-lrt-windows](https://github.com/Diablo-Speedrunning-Tools/d2r-lrt-windows)
+at commit `fe8f083`, copied unchanged.
+
+License: MIT, Copyright (c) 2026 Diablo Speedrunning Tools contributors; the
+full text is in the d2r-lrt-windows section of [LICENSE](../../../LICENSE).
+
+| File | Shows | Graphics |
+|---|---|---|
+| `2560x1440-door.png` | Loading Screen | current |
+| `2560x1440-logo.png` | Loading Screen | current |
+| `3840x2160-door.png` | Loading Screen | current |
+| `3840x2160-door-closed.png` | Loading Screen, first door frame (doorway still dark) | current |
+| `3840x2160-legacy.png` | Loading Screen | legacy |
+| `3840x2160-logo.png` | Loading Screen | current |
+
+Their other test images are left out: the 1920x1080 ones are resizes of the
+3840x2160 ones, the 1920x1200 and 2048x1536 ones are letterboxed by hand, and
+the 1280x720 and `2560x1440-4-tick-*` ones are already above.
