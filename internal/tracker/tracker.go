@@ -21,20 +21,53 @@ const StartHold = 500 * time.Millisecond
 
 // Tracker turns Checks and new Offline Characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so its state survives
-// the Game Window closing and reopening.
-type Tracker struct{}
+// the Game Window closing and reopening. A Tracker is not safe for
+// concurrent use: Observe and StartRun are called from one goroutine, the
+// loop that owns the Checks.
+type Tracker struct {
+	log          *slog.Logger
+	gameTimeMode bool
+	sinks        []Sink
+	// loading is what the Sinks were last told: whether Game Time is paused.
+	loading bool
+	// holdUntil is when Checks count again after a Run starts.
+	holdUntil time.Time
+}
 
-// New returns a Tracker whose Game Time is running. With gameTimeMode false
-// (Real Time mode), Checks are ignored and Game Time is never paused.
+// New returns a Tracker that has seen no Loading Screen yet. With
+// gameTimeMode false (Real Time mode), Checks are ignored and Game Time is
+// never paused.
 func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
-	return &Tracker{}
+	return &Tracker{log: log, gameTimeMode: gameTimeMode, sinks: sinks}
 }
 
 // Observe records a Check made at now and tells the Sinks when it changes
 // whether a Loading Screen is shown.
-func (tracker *Tracker) Observe(now time.Time, loading bool) {}
+func (tracker *Tracker) Observe(now time.Time, loading bool) {
+	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) || loading == tracker.loading {
+		return
+	}
+	tracker.loading = loading
+	if loading {
+		tracker.log.Info("Loading Screen: Game Time paused")
+	} else {
+		tracker.log.Info("Loading Screen ended: Game Time resumed")
+	}
+	for _, sink := range tracker.sinks {
+		sink.SetLoading(loading)
+	}
+}
 
 // StartRun starts a new Run on every Sink for an Offline Character created
 // at now. In Game Time mode Game Time starts paused, and Checks are ignored
 // until StartHold has passed.
-func (tracker *Tracker) StartRun(now time.Time, character string) {}
+func (tracker *Tracker) StartRun(now time.Time, character string) {
+	tracker.log.Info("new Offline Character: starting a new Run", "character", character)
+	for _, sink := range tracker.sinks {
+		sink.StartRun(tracker.gameTimeMode)
+	}
+	if tracker.gameTimeMode {
+		tracker.loading = true
+		tracker.holdUntil = now.Add(StartHold)
+	}
+}
