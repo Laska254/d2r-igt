@@ -114,7 +114,7 @@ func (l *LiveSplit) serve(ctx context.Context, conn net.Conn) {
 		if runs != sentRuns {
 			cmds = "reset\r\nstarttimer\r\n"
 			if paused {
-				cmds += "pausegametime\r\n"
+				cmds += pauseGameTime
 			}
 			sentRuns, sent, first = runs, paused, false
 		}
@@ -137,9 +137,14 @@ func (l *LiveSplit) serve(ctx context.Context, conn net.Conn) {
 	}
 }
 
+// pauseGameTime pauses Game Time. LiveSplit leaves Game Time not initialized
+// after a start and shows Real Time until it is, so a zero loading time is
+// added in the same write, before every pause.
+const pauseGameTime = "addloadingtimes 00:00:00\r\npausegametime\r\n"
+
 func liveSplitCommand(loading bool) string {
 	if loading {
-		return "pausegametime\r\n"
+		return pauseGameTime
 	}
 	return "unpausegametime\r\n"
 }
