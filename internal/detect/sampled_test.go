@@ -117,15 +117,15 @@ func TestSampledCheckMakesAtMostTwoBatches(t *testing.T) {
 }
 
 // checkCheckBatches checks the batches of one Check: one or two, the first
-// holding the middle logical column and the middle logical row, and a tenth
+// holding the middle logical column and the middle logical row, and a sixth
 // of the window at most in all.
 func checkCheckBatches(t *testing.T, source *fakeSource) {
 	t.Helper()
 	if batches := len(source.batches); batches < 1 || batches > 2 {
 		t.Errorf("Check made %d batches, want 1 or 2", batches)
 	}
-	if pixels, whole := source.pixelsAsked(), source.width*source.height; pixels > whole/10 {
-		t.Errorf("Check asked for %d pixels, want at most a tenth of the %d in the window", pixels, whole)
+	if pixels, whole := source.pixelsAsked(), source.width*source.height; pixels > whole/6 {
+		t.Errorf("Check asked for %d pixels, want at most a sixth of the %d in the window", pixels, whole)
 	}
 	if len(source.batches) == 0 {
 		return

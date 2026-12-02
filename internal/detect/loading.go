@@ -32,11 +32,9 @@ const darkThreshold = 20
 const leftMarginStart = 1
 
 // Probe points, in thousandths of the game area (Diablo.run). The centre box
-// is probed at two points on the diagonal, the logo at two points in the
+// is probed on centreProbes, the logo at two points in the
 // bottom-right corner.
 const (
-	centreNear       = 375 // first centre probe, x and y
-	centreFar        = 625 // second centre probe, x and y
 	logoNearColumn   = 910
 	logoNearRow      = 850
 	logoFarColumn    = 950
@@ -61,6 +59,18 @@ const (
 	currentBoxRatio       = 0.7375
 	legacyBoxRatio        = 0.425
 	boxRatioTolerance     = 0.1
+)
+
+// centreProbes are the positions, in thousandths of the game area's width
+// (columns) and height (rows), of the five columns and five rows through the
+// centre that probe the centre box. At least centreMinimumLines of each must
+// find a box, and the margins they find must agree within centreAgreement, a
+// share of the game area's height (d2r-lrt-windows scans 5 and 5 too).
+var centreProbes = [5]int{420, 460, 500, 540, 580}
+
+const (
+	centreMinimumLines = 3
+	centreAgreement    = 0.03
 )
 
 // Logo margins (Diablo.run), as shares of the game area: dark 0.82 of the
@@ -96,22 +106,20 @@ func Loading(frame Frame) bool {
 		return false
 	}
 
-	nearColumn, nearRow := area.column(centreNear), area.row(centreNear)
-	farColumn, farRow := area.column(centreFar), area.row(centreFar)
+	var columns, rows [len(centreProbes)]int
+	for index, thousandths := range centreProbes {
+		columns[index], rows[index] = area.column(thousandths), area.row(thousandths)
+	}
 	nearLogoColumn, nearLogoRow := area.column(logoNearColumn), area.row(logoNearRow)
 	farLogoColumn, farLogoRow := area.column(logoFarColumn), area.row(logoFarRow)
 	if batched {
 		batch.Prefetch(
-			[]int{nearColumn, farColumn, nearLogoColumn, farLogoColumn},
-			[]int{nearRow, farRow, nearLogoRow, farLogoRow},
+			append(columns[:], nearLogoColumn, farLogoColumn),
+			append(rows[:], nearLogoRow, farLogoRow),
 		)
 	}
 
-	// The middle column and row, already fetched, also probe the centre
-	// box: on a small legacy box the near probe may only graze it.
-	return area.centreBox(middleColumn, middleRow) ||
-		area.centreBox(nearColumn, nearRow) ||
-		area.centreBox(farColumn, farRow) ||
+	return area.centreBox(columns[:], rows[:]) ||
 		area.logo(nearLogoColumn, nearLogoRow) ||
 		area.logo(farLogoColumn, farLogoRow)
 }
@@ -220,16 +228,41 @@ func (area gameArea) measure(column, row int) margins {
 	}
 }
 
-// centreBox reports whether a probe at (column, row) finds the Loading
-// Screen's centre box.
-func (area gameArea) centreBox(column, row int) bool {
-	found := area.measure(column, row)
+// centreBox reports whether the columns and rows through the centre find the
+// Loading Screen's centre box: at least centreMinimumLines columns find the
+// dark margins above and below it, at least centreMinimumLines rows find the
+// box's width, and the margins the lines found agree within centreAgreement.
+func (area gameArea) centreBox(columns, rows []int) bool {
 	innerHeight := float64(area.innerHeight())
-	boxRatio := float64(area.innerWidth()-found.left-found.right) / innerHeight
-	return near(float64(found.top)/innerHeight, centreMargin, centreMarginTolerance) &&
-		near(float64(found.bottom)/innerHeight, centreMargin, centreMarginTolerance) &&
-		(near(boxRatio, currentBoxRatio, boxRatioTolerance) ||
-			near(boxRatio, legacyBoxRatio, boxRatioTolerance))
+	var tops, bottoms, lefts, rights []float64
+	for _, column := range columns {
+		found := area.measure(column, rows[0])
+		top, bottom := float64(found.top)/innerHeight, float64(found.bottom)/innerHeight
+		if near(top, centreMargin, centreMarginTolerance) &&
+			near(bottom, centreMargin, centreMarginTolerance) {
+			tops, bottoms = append(tops, top), append(bottoms, bottom)
+		}
+	}
+	for _, row := range rows {
+		found := area.measure(columns[0], row)
+		boxRatio := float64(area.innerWidth()-found.left-found.right) / innerHeight
+		if near(boxRatio, currentBoxRatio, boxRatioTolerance) ||
+			near(boxRatio, legacyBoxRatio, boxRatioTolerance) {
+			lefts = append(lefts, float64(found.left)/innerHeight)
+			rights = append(rights, float64(found.right)/innerHeight)
+		}
+	}
+	return len(tops) >= centreMinimumLines && len(lefts) >= centreMinimumLines &&
+		agree(tops) && agree(bottoms) && agree(lefts) && agree(rights)
+}
+
+// agree reports whether the values lie within centreAgreement of each other.
+func agree(values []float64) bool {
+	low, high := values[0], values[0]
+	for _, value := range values {
+		low, high = min(low, value), max(high, value)
+	}
+	return high-low <= centreAgreement
 }
 
 // logo reports whether a probe at (column, row) finds the Loading Screen's
