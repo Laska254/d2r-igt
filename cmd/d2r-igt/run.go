@@ -6,11 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/Laska254/d2r-igt/internal/capture"
+	"github.com/Laska254/d2r-igt/internal/timer"
 	"github.com/Laska254/d2r-igt/internal/tracker"
 )
 
@@ -41,7 +44,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("d2r-igt started", "version", version)
-	watch(ctx, log, cfg, capture.Open, tracker.New(log, true))
+	var sinks []tracker.Sink
+	lso, err := startLiveSplitOne(ctx, log, cfg.lso)
+	if err != nil {
+		fmt.Fprintln(stderr, "d2r-igt:", err)
+		return 1
+	}
+	if lso != nil {
+		sinks = append(sinks, lso)
+	}
+	watch(ctx, log, cfg, capture.Open, tracker.New(log, true, sinks...))
 	log.Info("d2r-igt stopped")
 	return 0
 }
@@ -51,5 +63,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 func reportClose(closeLog func() error, stderr io.Writer) {
 	if err := closeLog(); err != nil {
 		fmt.Fprintln(stderr, "d2r-igt: closing the log:", err)
+	}
+}
+
+// startLiveSplitOne listens on addr and serves LiveSplit One there until ctx
+// is done. It returns nil, nil when addr is empty (the server is off) and an
+// error when addr cannot be listened on. The listener is open when it
+// returns.
+func startLiveSplitOne(ctx context.Context, log *slog.Logger, addr string) (*timer.LiveSplitOne, error) {
+	if addr == "" {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("LiveSplit One server: %w", err)
+	}
+	lso := timer.NewLiveSplitOne(log)
+	go serveLiveSplitOne(ctx, log, lso, ln)
+	log.Info("LiveSplit One server listening", "addr", ln.Addr().String())
+	return lso, nil
+}
+
+// serveLiveSplitOne serves lso on ln until ctx is done and logs why it
+// stopped when that was not ctx.
+func serveLiveSplitOne(ctx context.Context, log *slog.Logger, lso *timer.LiveSplitOne, ln net.Listener) {
+	if err := lso.Serve(ctx, ln); err != nil {
+		log.Error("LiveSplit One server stopped", "err", err)
 	}
 }
