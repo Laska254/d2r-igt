@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Laska254/d2r-igt/internal/saves"
 )
 
 // defaultTitle is the Game Window's title, as D2R sets it: the -title default.
@@ -40,6 +42,9 @@ type config struct {
 	lso string
 	// verbose is -v: log at debug level.
 	verbose bool
+	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
+	// means look for them. It stays a string so config remains comparable.
+	saves string
 	// openRetry is the time between attempts to open the Game Window. It is
 	// not a flag: parseFlags sets it to defaultOpenRetry.
 	openRetry time.Duration
@@ -64,6 +69,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&cfg.title, "title", defaultTitle, "title of the Game Window")
 	fs.StringVar(&cfg.logPath, "log", "", "log file (default: standard error)")
 	fs.DurationVar(&cfg.stats, "stats", 0, "log the average Check cost this often (0 = off)")
+	fs.StringVar(&cfg.saves, "saves", "", "Save Folders separated like PATH (default: look for them)")
 	fs.StringVar(&cfg.lso, "lso", "127.0.0.1:16840", "address LiveSplit One connects to with \"Connect to Server\" (empty = off)")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
@@ -118,4 +124,19 @@ func openLogFile(path string) (*os.File, error) {
 		return nil, fmt.Errorf("log file: %w", err)
 	}
 	return file, nil
+}
+
+// saveDirs returns the Save Folders to watch: the -saves list, split like PATH
+// with empty entries dropped, or, when -saves is not set, saves.FindDirs(home).
+func (c config) saveDirs(home string) []string {
+	if c.saves == "" {
+		return saves.FindDirs(home)
+	}
+	var dirs []string
+	for _, d := range filepath.SplitList(c.saves) {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
 }
