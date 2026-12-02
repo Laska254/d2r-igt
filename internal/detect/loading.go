@@ -143,6 +143,11 @@ func findGameArea(frame Frame, width, height, middleColumn, middleRow int) (game
 	if top >= height {
 		return gameArea{}, false
 	}
+	// A first dark pixel deeper than titleBarPercent is bright scenery, not a
+	// title bar.
+	if top > height*titleBarPercent/100 {
+		top = 0
+	}
 	area := gameArea{frame: frame, width: width, height: height, top: top}
 	// A middle row with no dark pixel has no border to find.
 	if light := firstDark(row); light < width {
@@ -154,6 +159,9 @@ func findGameArea(frame Frame, width, height, middleColumn, middleRow int) (game
 	area.bottom = border(lightFromEnd(column[top:]), height)
 	return area, true
 }
+
+// titleBarPercent is the most of the frame height a title bar can take.
+const titleBarPercent = 20
 
 // border returns the light lines at an edge as a border to skip, or 0 when
 // they are more than borderPercent of side, rounded up.

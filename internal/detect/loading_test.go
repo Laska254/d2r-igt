@@ -342,3 +342,44 @@ func BenchmarkLoading(b *testing.B) {
 		Loading(frame)
 	}
 }
+
+// A title bar is at most titleBarPercent of the height; a bright scene deeper
+// than that is scenery and is measured as part of the game area. The frame is
+// 160x90 with a logo in the corner and a bright strip down the middle column
+// to 40% of the height: with no title bar the logo is found, measured against
+// the full height; taking the strip for a title bar would shift every margin.
+func TestLoadingTakesABrightMiddleColumnDeeperThan20PercentAsScenery(t *testing.T) {
+	const width, height = 160, 90
+	frame := newPixelFrame(t, width, height)
+	frame.fill(144, 74, 153, 82, 255)
+	frame.fill(78, 0, 82, height*40/100, 255)
+	if !Loading(frame) {
+		t.Error("Loading = false with a bright middle column 40% deep, want true (no title bar)")
+	}
+}
+
+// A title bar of exactly 20% of the height is still skipped; one row more is
+// scenery. The game below is a centre box whose margins only fit the game
+// area without the bar.
+func TestLoadingSkipsATitleBarUpToTwentyPercent(t *testing.T) {
+	const width, height = 160, 90
+	tests := []struct {
+		name              string
+		titleBar          int
+		boxTop, boxBottom int // rows of the box inside the game below the bar
+		loading           bool
+	}{
+		{"title bar at 20%", 18, 22, 50, true},
+		{"title bar just over 20%", 19, 21, 50, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := newPixelFrame(t, width, height)
+			frame.fill(0, 0, width, tc.titleBar, 230)
+			frame.fill(53, tc.titleBar+tc.boxTop, 106, tc.titleBar+tc.boxBottom, 255)
+			if got := Loading(frame); got != tc.loading {
+				t.Errorf("Loading = %v, want %v", got, tc.loading)
+			}
+		})
+	}
+}
