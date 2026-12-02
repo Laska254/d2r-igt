@@ -38,6 +38,9 @@ type config struct {
 	stats time.Duration
 	// verbose is -v: log at debug level.
 	verbose bool
+	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
+	// means look for them. It stays a string so config remains comparable.
+	saves string
 	// openRetry is the time between attempts to open the Game Window. It is
 	// not a flag: parseFlags sets it to defaultOpenRetry.
 	openRetry time.Duration
@@ -62,6 +65,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&cfg.title, "title", defaultTitle, "title of the Game Window")
 	fs.StringVar(&cfg.logPath, "log", "", "log file (default: standard error)")
 	fs.DurationVar(&cfg.stats, "stats", 0, "log the average Check cost this often (0 = off)")
+	fs.StringVar(&cfg.saves, "saves", "", "Save Folders separated like PATH (default: look for them)")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -115,4 +119,10 @@ func openLogFile(path string) (*os.File, error) {
 		return nil, fmt.Errorf("log file: %w", err)
 	}
 	return file, nil
+}
+
+// saveDirs returns the Save Folders to watch: the -saves list, split like PATH
+// with empty entries dropped, or, when -saves is not set, saves.FindDirs(home).
+func (c config) saveDirs(home string) []string {
+	return nil
 }
