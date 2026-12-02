@@ -41,8 +41,10 @@ func TestStartLiveSplitConnectsUntilTheContextEnds(t *testing.T) {
 		t.Fatalf("first command = %q, %v; want unpausegametime", line, err)
 	}
 	ls.SetLoading(true)
-	if line, err := r.ReadString('\n'); err != nil || line != "pausegametime\r\n" {
-		t.Fatalf("command after SetLoading(true) = %q, %v; want pausegametime", line, err)
+	for _, want := range []string{"addloadingtimes 00:00:00\r\n", "pausegametime\r\n"} {
+		if line, err := r.ReadString('\n'); err != nil || line != want {
+			t.Fatalf("command after SetLoading(true) = %q, %v; want %q", line, err, want)
+		}
 	}
 	cancel()
 	if _, err := r.ReadByte(); err != io.EOF {
