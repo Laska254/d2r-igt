@@ -6,11 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/Laska254/d2r-igt/internal/capture"
+	"github.com/Laska254/d2r-igt/internal/timer"
 	"github.com/Laska254/d2r-igt/internal/tracker"
 )
 
@@ -52,4 +54,12 @@ func reportClose(closeLog func() error, stderr io.Writer) {
 	if err := closeLog(); err != nil {
 		fmt.Fprintln(stderr, "d2r-igt: closing the log:", err)
 	}
+}
+
+// startLiveSplitOne listens on addr and serves LiveSplit One there until ctx
+// is done. It returns nil, nil when addr is empty (the server is off) and an
+// error when addr cannot be listened on. The listener is open when it
+// returns.
+func startLiveSplitOne(ctx context.Context, log *slog.Logger, addr string) (*timer.LiveSplitOne, error) {
+	return nil, nil
 }

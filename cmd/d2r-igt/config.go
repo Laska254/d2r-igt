@@ -36,6 +36,8 @@ type config struct {
 	logPath string
 	// stats is -stats: log the average Check cost this often; 0 is off.
 	stats time.Duration
+	// lso is -lso: the address LiveSplit One connects to; empty disables it.
+	lso string
 	// verbose is -v: log at debug level.
 	verbose bool
 	// openRetry is the time between attempts to open the Game Window. It is
