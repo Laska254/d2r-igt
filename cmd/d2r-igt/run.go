@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -43,7 +44,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("d2r-igt started", "version", version)
-	watch(ctx, log, cfg, capture.Open, tracker.New(log, true))
+	var sinks []tracker.Sink
+	lso, err := startLiveSplitOne(ctx, log, cfg.lso)
+	if err != nil {
+		fmt.Fprintln(stderr, "d2r-igt:", err)
+		return 1
+	}
+	if lso != nil {
+		sinks = append(sinks, lso)
+	}
+	watch(ctx, log, cfg, capture.Open, tracker.New(log, true, sinks...))
 	log.Info("d2r-igt stopped")
 	return 0
 }
@@ -61,5 +71,23 @@ func reportClose(closeLog func() error, stderr io.Writer) {
 // error when addr cannot be listened on. The listener is open when it
 // returns.
 func startLiveSplitOne(ctx context.Context, log *slog.Logger, addr string) (*timer.LiveSplitOne, error) {
-	return nil, nil
+	if addr == "" {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("LiveSplit One server: %w", err)
+	}
+	lso := timer.NewLiveSplitOne(log)
+	go serveLiveSplitOne(ctx, log, lso, ln)
+	log.Info("LiveSplit One server listening", "addr", ln.Addr().String())
+	return lso, nil
+}
+
+// serveLiveSplitOne serves lso on ln until ctx is done and logs why it
+// stopped when that was not ctx.
+func serveLiveSplitOne(ctx context.Context, log *slog.Logger, lso *timer.LiveSplitOne, ln net.Listener) {
+	if err := lso.Serve(ctx, ln); err != nil {
+		log.Error("LiveSplit One server stopped", "err", err)
+	}
 }
