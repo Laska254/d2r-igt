@@ -63,6 +63,18 @@ const (
 	boxRatioTolerance     = 0.1
 )
 
+// centreProbes are the positions, in thousandths of the game area's width
+// (columns) and height (rows), of the five columns and five rows through the
+// centre that probe the centre box. At least centreMinimumLines of each must
+// find a box, and the margins they find must agree within centreAgreement, a
+// share of the game area's height (d2r-lrt-windows scans 5 and 5 too).
+var centreProbes = [5]int{420, 460, 500, 540, 580}
+
+const (
+	centreMinimumLines = 3
+	centreAgreement    = 0.03
+)
+
 // Logo margins (Diablo.run), as shares of the game area: dark 0.82 of the
 // height above it and 0.1 below, 0.9 of the width left of it and 0.045
 // right.

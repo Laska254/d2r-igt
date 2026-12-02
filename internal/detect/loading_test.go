@@ -1,8 +1,10 @@
 package detect
 
 import (
+	"fmt"
 	"go/parser"
 	"go/token"
+	"image"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -130,10 +132,10 @@ func TestLoadingMatchesDiabloRunOnEveryScreenshot(t *testing.T) {
 }
 
 // A Check stays cheap (ADR-0001): Loading reads a handful of lines, never
-// the whole frame, and nothing outside it: the middle column and row, and
-// the lines through its four probes.
+// the whole frame, and nothing outside it: the middle column and row, the
+// five centre probes' lines and the two logo probes' lines.
 func TestLoadingReadsOnlyAFewLines(t *testing.T) {
-	const maxColumns, maxRows = 5, 5
+	const maxColumns, maxRows = 8, 8
 	for _, screenshot := range screenshots {
 		t.Run(screenshot.file, func(t *testing.T) {
 			frame := logicalFrame(t, screenshot.file)
@@ -379,6 +381,184 @@ func TestLoadingSkipsATitleBarUpToTwentyPercent(t *testing.T) {
 			frame.fill(53, tc.titleBar+tc.boxTop, 106, tc.titleBar+tc.boxBottom, 255)
 			if got := Loading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
+			}
+		})
+	}
+}
+
+// probeColumns and probeRows are the frame columns and rows of the centre
+// probes in a 160x90 frame without a border or title bar.
+func probeColumns() (lines [5]int) {
+	area := gameArea{width: 160, height: 90}
+	for index, thousandths := range centreProbes {
+		lines[index] = area.column(thousandths)
+	}
+	return lines
+}
+
+func probeRows() (lines [5]int) {
+	area := gameArea{width: 160, height: 90}
+	for index, thousandths := range centreProbes {
+		lines[index] = area.row(thousandths)
+	}
+	return lines
+}
+
+// A centre box needs at least 3 of the 5 columns and 3 of the 5 rows to find
+// it. A lit pixel near the top of a probe column (or the left of a probe row)
+// makes that line find no box. Knocking out the first or the last n lines
+// leaves 5-n: 3 are enough, 2 are not.
+func TestLoadingNeedsAtLeastThreeCentreColumnsAndRows(t *testing.T) {
+	tests := []struct {
+		name         string
+		columns      bool // knock out columns, else rows
+		count        int
+		fromTheStart bool
+		loading      bool
+	}{
+		{"no line knocked out", true, 0, true, true},
+		{"2 columns knocked out from the start", true, 2, true, true},
+		{"2 columns knocked out from the end", true, 2, false, true},
+		{"3 columns knocked out from the start", true, 3, true, false},
+		{"3 columns knocked out from the end", true, 3, false, false},
+		{"2 rows knocked out from the start", false, 2, true, true},
+		{"2 rows knocked out from the end", false, 2, false, true},
+		{"3 rows knocked out from the start", false, 3, true, false},
+		{"3 rows knocked out from the end", false, 3, false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := newPixelFrame(t, 160, 90)
+			frame.fill(47, 27, 114, 63, 255)
+			lines := probeRows()
+			if tc.columns {
+				lines = probeColumns()
+			}
+			chosen := lines[:tc.count]
+			if !tc.fromTheStart {
+				chosen = lines[len(lines)-tc.count:]
+			}
+			for _, line := range chosen {
+				if tc.columns {
+					frame.fill(line, 5, line+1, 6, 255)
+				} else {
+					frame.fill(5, line, 6, line+1, 255)
+				}
+			}
+			if got := Loading(frame); got != tc.loading {
+				t.Errorf("Loading = %v, want %v", got, tc.loading)
+			}
+		})
+	}
+}
+
+// A thin cross of lit lines through the middle fits the box on one column and
+// one row only: a gold frame around a dark interior centred on black is not a
+// Loading Screen. Painted as a real box it is one.
+func TestLoadingIsFalseWhenOnlyOneColumnAndOneRowFitTheBox(t *testing.T) {
+	frame := newPixelFrame(t, 160, 90)
+	frame.fill(80, 27, 81, 63, 255)  // one column, the box's height
+	frame.fill(47, 45, 114, 46, 255) // one row, the box's width
+	if Loading(frame) {
+		t.Error("Loading = true for one fitting column and one fitting row, want false")
+	}
+}
+
+// The margins the five columns find must agree with each other, and those the
+// five rows find too: each frame's probes all find a box of their own, within
+// the Diablo.run margins, but their top, bottom, left or right margins differ
+// by a tenth of the height or more. With no spread the same frame is a
+// Loading Screen.
+func TestLoadingNeedsTheCentreBoxMarginsToAgree(t *testing.T) {
+	columns, rows := probeColumns(), probeRows()
+	// base box, then one-pixel-wide steps that grow it on one side, probe by
+	// probe: step(i) pixels beyond the base on the probe line i.
+	type build func(frame *pixelFrame, spread int)
+	tests := []struct {
+		name  string
+		build build
+	}{
+		{"top margins", func(frame *pixelFrame, spread int) {
+			frame.fill(47, 33, 114, 63, 255)
+			for index, column := range columns {
+				frame.fill(column, 33-spread*index/4, column+1, 33, 255)
+			}
+		}},
+		{"bottom margins", func(frame *pixelFrame, spread int) {
+			frame.fill(47, 27, 114, 58, 255)
+			for index, column := range columns {
+				frame.fill(column, 58, column+1, 58+spread*index/4, 255)
+			}
+		}},
+		{"left margins", func(frame *pixelFrame, spread int) {
+			frame.fill(55, 27, 114, 63, 255)
+			for index, row := range rows {
+				frame.fill(55-spread*index/4, row, 55, row+1, 255)
+			}
+		}},
+		{"right margins", func(frame *pixelFrame, spread int) {
+			frame.fill(47, 27, 106, 63, 255)
+			for index, row := range rows {
+				frame.fill(106, row, 106+spread*index/4, row+1, 255)
+			}
+		}},
+	}
+	for _, tc := range tests {
+		for _, spread := range []struct {
+			pixels  int
+			loading bool
+		}{{0, true}, {2, true}, {4, false}, {8, false}, {12, false}} {
+			t.Run(fmt.Sprintf("%s spread %d", tc.name, spread.pixels), func(t *testing.T) {
+				frame := newPixelFrame(t, 160, 90)
+				tc.build(frame, spread.pixels)
+				if got := Loading(frame); got != spread.loading {
+					t.Errorf("Loading = %v, want %v", got, spread.loading)
+				}
+			})
+		}
+	}
+}
+
+// All the lines of a Check but the middle column and row come in one batch
+// (ADR-0001): a Check on a Game Window of 1280x720 makes two round trips, and
+// the five centre columns and rows are all fetched.
+func TestSampledCheckFetchesTheFiveCentreColumnsAndRowsInTwoBatches(t *testing.T) {
+	// The 160x90 box 47..114 x 27..63 at 8 source pixels per logical pixel.
+	box := image.Rect(47*8, 27*8, 114*8, 63*8)
+	for _, step := range []int{1, 2, 3} {
+		t.Run(fmt.Sprintf("step %d", step), func(t *testing.T) {
+			source := &fakeSource{t: t, width: 1280, height: 720, red: func(column, row int) uint8 {
+				if image.Pt(column, row).In(box) {
+					return 255
+				}
+				return 0
+			}}
+			if !Loading(NewSampledFrame(source, step)) {
+				t.Error("Loading = false, want true")
+			}
+			checkCheckBatches(t, source)
+			asked := func(wantColumn bool, logical int) bool {
+				for _, batch := range source.batches {
+					for _, rect := range batch {
+						if wantColumn && rect.Dy() == 720 && rect.Min.X/8 == logical {
+							return true
+						}
+						if !wantColumn && rect.Dx() == 1280 && rect.Min.Y/8 == logical {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			for _, column := range probeColumns() {
+				if !asked(true, column) {
+					t.Errorf("column %d was not fetched", column)
+				}
+			}
+			for _, row := range probeRows() {
+				if !asked(false, row) {
+					t.Errorf("row %d was not fetched", row)
+				}
 			}
 		})
 	}
