@@ -18,7 +18,7 @@ func TestWakeWithoutChangeSendsNothing(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	l.SetLoading(true)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 }
 
 // Changes made while Run is not reading coalesce into one pending wake-up,

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	lsInit   = "addloadingtimes 00:00:00\r\n"
 	lsPause  = "pausegametime\r\n"
 	lsResume = "unpausegametime\r\n"
 	lsReset  = "reset\r\n"
@@ -103,10 +104,10 @@ func TestConnectSendsTheCurrentState(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		loading bool
-		want    string
+		want    []string
 	}{
-		{"not loading", false, lsResume},
-		{"loading", true, lsPause},
+		{"not loading", false, []string{lsResume}},
+		{"loading", true, []string{lsInit, lsPause}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := listenFake(t, "127.0.0.1:0")
@@ -117,7 +118,7 @@ func TestConnectSendsTheCurrentState(t *testing.T) {
 			done := make(chan struct{})
 			go func() { l.Run(ctx); close(done) }()
 			defer func() { cancel(); <-done }()
-			f.accept(t).expect(t, tc.want)
+			f.accept(t).expect(t, tc.want...)
 		})
 	}
 }
@@ -129,13 +130,13 @@ func TestSetLoadingSendsChangesAndSkipsRepeats(t *testing.T) {
 	c.expect(t, lsResume)
 	l.SetLoading(true)
 	l.SetLoading(true)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 	l.SetLoading(false)
 	l.SetLoading(false)
 	// a repeat would show up before this
 	c.expect(t, lsResume)
 	l.SetLoading(true)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 }
 
 func TestStartRunUnpausedResetsAndStarts(t *testing.T) {
@@ -147,7 +148,7 @@ func TestStartRunUnpausedResetsAndStarts(t *testing.T) {
 	c.expect(t, lsReset, lsStart)
 	// nothing else was sent: the next command comes from this change
 	l.SetLoading(true)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 }
 
 func TestStartRunPausedResetsStartsAndPauses(t *testing.T) {
@@ -156,7 +157,7 @@ func TestStartRunPausedResetsStartsAndPauses(t *testing.T) {
 	c := f.accept(t)
 	c.expect(t, lsResume)
 	l.StartRun(true)
-	c.expect(t, lsReset, lsStart, lsPause)
+	c.expect(t, lsReset, lsStart, lsInit, lsPause)
 	// the Run began loading, so the loading state is remembered
 	l.SetLoading(false)
 	c.expect(t, lsResume)
@@ -168,12 +169,12 @@ func TestStartRunUnpausedAfterLoadingClearsTheState(t *testing.T) {
 	c := f.accept(t)
 	c.expect(t, lsResume)
 	l.SetLoading(true)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 	l.StartRun(false)
 	c.expect(t, lsReset, lsStart)
 	// a new loading is a change from "not loading"
 	l.SetLoading(true)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 }
 
 // A Run started while LiveSplit is not connected is not replayed on connect:
@@ -188,7 +189,7 @@ func TestRunStartedWhileDisconnectedIsNotReplayed(t *testing.T) {
 	go func() { l.Run(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
 	c := f.accept(t)
-	c.expect(t, lsPause)
+	c.expect(t, lsInit, lsPause)
 	l.SetLoading(false)
 	c.expect(t, lsResume)
 }
@@ -208,7 +209,7 @@ func TestReconnectsAndSendsTheStateAtThatTime(t *testing.T) {
 	second := f.accept(t)
 	second.expect(t, lsResume)
 	l.SetLoading(true)
-	second.expect(t, lsPause)
+	second.expect(t, lsInit, lsPause)
 }
 
 func TestWaitsForTheServerAndConnectsWhenItAppears(t *testing.T) {
@@ -271,4 +272,23 @@ func TestRunEndsWithTheContextWhileWaiting(t *testing.T) {
 	if strings.Contains(logs.String(), "lost connection") {
 		t.Errorf("log = %q; ending the context is not a lost connection", logs.String())
 	}
+}
+
+// Classic LiveSplit shows Real Time while Game Time is not initialized, so
+// every pause is preceded by addloadingtimes 00:00:00, never an unpause.
+func TestEveryPauseIsPrecededByAddLoadingTimesAndNoUnpauseIs(t *testing.T) {
+	f := listenFake(t, "127.0.0.1:0")
+	l, _, _, _ := startLiveSplitClient(t, f.addr())
+	c := f.accept(t)
+	c.expect(t, lsResume)
+	l.SetLoading(true)
+	c.expect(t, lsInit, lsPause)
+	l.SetLoading(false)
+	c.expect(t, lsResume)
+	l.StartRun(true)
+	c.expect(t, lsReset, lsStart, lsInit, lsPause)
+	l.SetLoading(false)
+	c.expect(t, lsResume)
+	l.SetLoading(true)
+	c.expect(t, lsInit, lsPause)
 }
