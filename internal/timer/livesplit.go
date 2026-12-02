@@ -23,7 +23,7 @@ type LiveSplit struct {
 	mu      sync.Mutex
 	loading bool
 	runs    int  // StartRun calls so far
-	paused  bool // whether the latest run started with game time paused
+	paused  bool // whether the latest Run started with Game Time paused
 	changed chan struct{}
 }
 
@@ -44,7 +44,7 @@ func (l *LiveSplit) SetLoading(loading bool) {
 	}
 }
 
-// StartRun resets LiveSplit and starts a new attempt, with game time paused
+// StartRun resets LiveSplit and starts a new Run, with Game Time paused
 // if paused. It is dropped if LiveSplit is not connected at the time.
 func (l *LiveSplit) StartRun(paused bool) {
 	l.mu.Lock()
