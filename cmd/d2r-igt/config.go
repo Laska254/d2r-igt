@@ -71,7 +71,7 @@ type config struct {
 // of range (-interval or -step below 1, -stats below 0) or any argument that
 // is not a flag.
 func parseFlags(args []string, stderr io.Writer) (config, error) {
-	cfg := config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery}
+	cfg := config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery, saveEvery: defaultSaveEvery}
 	fs := flag.NewFlagSet("d2r-igt", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&cfg.version, "version", false, "print the version and exit")
@@ -83,6 +83,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&cfg.saves, "saves", "", "Save Folders separated like PATH (default: look for them)")
 	fs.StringVar(&cfg.lso, "lso", "127.0.0.1:16840", "address LiveSplit One connects to with \"Connect to Server\" (empty = off)")
 	fs.StringVar(&cfg.livesplit, "livesplit", "localhost:16834", "address of LiveSplit's TCP server (Control > Start TCP Server; empty = off)")
+	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err

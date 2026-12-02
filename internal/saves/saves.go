@@ -3,9 +3,11 @@ package saves
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -99,4 +101,52 @@ type Watcher struct {
 // the last listing. Files present at the first successful listing are not
 // reported; a name that disappears and appears again is. Other files, such
 // as the 0-byte .ctlo files of Online Characters, never count.
-func (w *Watcher) Run(ctx context.Context, onNew func(name string)) {}
+func (w *Watcher) Run(ctx context.Context, onNew func(name string)) {
+	tick := time.NewTicker(w.Interval)
+	defer tick.Stop()
+
+	var known map[string]bool // nil until the folder was read once
+	failing := false
+	for {
+		names, err := characters(w.Dir)
+		switch {
+		case err != nil:
+			if !failing {
+				w.Log.Warn("cannot read the Save Folder", "dir", w.Dir, "err", err)
+			}
+			failing = true
+		case known == nil:
+			known, failing = names, false
+		default:
+			failing = false
+			for _, n := range slices.Sorted(maps.Keys(names)) {
+				if !known[n] {
+					onNew(n)
+				}
+			}
+			known = names
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// characters returns the names of the .d2s files in dir, without the suffix.
+// It lists names only and never opens a file.
+func characters(dir string) (map[string]bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool)
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".d2s"); ok && e.Type().IsRegular() {
+			names[name] = true
+		}
+	}
+	return names, nil
+}

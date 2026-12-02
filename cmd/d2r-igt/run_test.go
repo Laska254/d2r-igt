@@ -68,6 +68,7 @@ func TestRunFailsWhenTheLogCannotBeCreated(t *testing.T) {
 // Where Game Window capture is unsupported, run logs the error on standard
 // error and exits with code 1 at once instead of waiting for a window.
 func TestRunExitsWhenCaptureIsUnsupported(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	open := func(string) (capture.Window, error) {
 		return nil, fmt.Errorf("%w on plan9", capture.ErrUnsupported)
 	}
