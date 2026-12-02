@@ -29,19 +29,22 @@ type opener func(title string) (capture.Window, error)
 // streak of failed Checks, and the end of the streak is logged too. With
 // cfg.stats above 0 the average Check cost is logged that often. The open
 // window is closed when watch returns.
-func watch(ctx context.Context, log *slog.Logger, cfg config, open opener, track *tracker.Tracker) {
+//
+// watch returns nil when ctx ends, and the error wrapping
+// capture.ErrUnsupported when open reports it: no retry can help then.
+func watch(ctx context.Context, log *slog.Logger, cfg config, open opener, track *tracker.Tracker) error {
 	loop := &checkLoop{log: log, cfg: cfg, track: track, stats: checkStats{every: cfg.stats, from: time.Now()}}
 	for {
 		window := openWindow(ctx, log, cfg, open)
 		if window == nil {
-			return
+			return nil
 		}
 		lost := loop.checkUntilLost(ctx, window)
 		// The connection is dropped either way, and there is nothing to do
 		// about a failed close; the X11 Close always returns nil.
 		_ = window.Close()
 		if !lost {
-			return
+			return nil
 		}
 	}
 }

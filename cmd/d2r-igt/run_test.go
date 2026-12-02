@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Laska254/d2r-igt/internal/capture"
 )
 
 func TestRunVersion(t *testing.T) {
@@ -58,5 +62,28 @@ func TestRunFailsWhenTheLogCannotBeCreated(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), blocker) {
 		t.Errorf("stderr = %q, want it to name the log path", stderr.String())
+	}
+}
+
+// Where Game Window capture is unsupported, run logs the error on standard
+// error and exits with code 1 at once instead of waiting for a window.
+func TestRunExitsWhenCaptureIsUnsupported(t *testing.T) {
+	open := func(string) (capture.Window, error) {
+		return nil, fmt.Errorf("%w on plan9", capture.ErrUnsupported)
+	}
+
+	var stdout, stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- runWith([]string{"-lso", ""}, &stdout, &stderr, open) }()
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Errorf("exit code = %d, want 1; stderr: %s", code, stderr.String())
+		}
+	case <-time.After(waitTimeout):
+		t.Fatal("run kept waiting for the Game Window")
+	}
+	if !strings.Contains(stderr.String(), "not supported") || !strings.Contains(stderr.String(), "plan9") {
+		t.Errorf("stderr = %q, want the unsupported error", stderr.String())
 	}
 }

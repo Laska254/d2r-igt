@@ -9,6 +9,10 @@ import (
 // ErrNotFound means no viewable Game Window with the title exists right now.
 var ErrNotFound = errors.New("game window not found")
 
+// ErrUnsupported means Game Window capture is not implemented on this OS, so
+// retrying Open can never succeed.
+var ErrUnsupported error
+
 // Window is an open Game Window. Size and Rects read it at its full
 // resolution; Rects fetches every rectangle of a batch in one round trip to
 // the display server.
@@ -21,7 +25,8 @@ type Window interface {
 }
 
 // Open finds the viewable window titled title and opens it. It returns
-// ErrNotFound when there is none; hidden windows with the same title are
+// ErrNotFound when there is none, and an error wrapping ErrUnsupported on an OS
+// it cannot capture on; hidden windows with the same title are
 // skipped.
 func Open(title string) (Window, error) {
 	return open(title)
