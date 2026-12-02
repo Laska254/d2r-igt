@@ -29,44 +29,51 @@ type opener func(title string) (capture.Window, error)
 // streak of failed Checks, and the end of the streak is logged too. With
 // cfg.stats above 0 the average Check cost is logged that often. The open
 // window is closed when watch returns.
-func watch(ctx context.Context, log *slog.Logger, cfg config, open opener, track *tracker.Tracker) {
+//
+// watch returns nil when ctx ends, and the error wrapping
+// capture.ErrUnsupported when open reports it: no retry can help then.
+func watch(ctx context.Context, log *slog.Logger, cfg config, open opener, track *tracker.Tracker) error {
 	loop := &checkLoop{log: log, cfg: cfg, track: track, stats: checkStats{every: cfg.stats, from: time.Now()}}
 	for {
-		window := openWindow(ctx, log, cfg, open)
-		if window == nil {
-			return
+		window, err := openWindow(ctx, log, cfg, open)
+		if err != nil || window == nil {
+			return err
 		}
 		lost := loop.checkUntilLost(ctx, window)
 		// The connection is dropped either way, and there is nothing to do
 		// about a failed close; the X11 Close always returns nil.
 		_ = window.Close()
 		if !lost {
-			return
+			return nil
 		}
 	}
 }
 
 // openWindow tries to open the Game Window every cfg.openRetry until it
-// succeeds, and returns nil once ctx ends. Each wait starts when the last
+// succeeds, and returns nil once ctx ends. It returns the error at once when
+// it wraps capture.ErrUnsupported. Each wait starts when the last
 // attempt has returned, so a slow Open is never followed at once by the next.
 // It says once that it is waiting, and logs an error other than
 // capture.ErrNotFound once per streak: a miss ends the streak, and an error
 // whose text differs from the last one logged starts a new one. With -v each
 // miss and each repeat of the same error is logged too.
-func openWindow(ctx context.Context, log *slog.Logger, cfg config, open opener) capture.Window {
+func openWindow(ctx context.Context, log *slog.Logger, cfg config, open opener) (capture.Window, error) {
 	waiting := false
 	// failure is the text of the error that started the current streak, or
 	// empty outside one.
 	failure := ""
 	for next := time.Now(); ; next = time.Now().Add(cfg.openRetry) {
 		if !sleepUntil(ctx, next) {
-			return nil
+			return nil, nil
 		}
 		window, err := open(cfg.title)
 		if err == nil {
 			width, height := window.Size()
 			log.Info("found the Game Window", "size", fmt.Sprintf("%dx%d", width, height))
-			return window
+			return window, nil
+		}
+		if errors.Is(err, capture.ErrUnsupported) {
+			return nil, err
 		}
 		if !waiting {
 			log.Info("waiting for the Game Window", "title", cfg.title)

@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"testing"
@@ -21,5 +22,16 @@ func TestBuildsForWindowsAndDarwin(t *testing.T) {
 				t.Errorf("GOOS=%s go vet: %v\n%s", goos, err, out)
 			}
 		})
+	}
+}
+
+// ErrUnsupported is a distinct sentinel from ErrNotFound, so a loop can
+// retry the one and stop on the other.
+func TestErrUnsupportedIsNotErrNotFound(t *testing.T) {
+	if ErrUnsupported == nil || errors.Is(ErrUnsupported, ErrNotFound) || errors.Is(ErrNotFound, ErrUnsupported) {
+		t.Error("ErrUnsupported must be a non-nil error distinct from ErrNotFound")
+	}
+	if ErrUnsupported != nil && ErrUnsupported.Error() == "" {
+		t.Error("ErrUnsupported has no text")
 	}
 }

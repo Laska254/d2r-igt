@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Laska254/d2r-igt/internal/capture"
+	"github.com/Laska254/d2r-igt/internal/tracker"
 )
 
 const (
@@ -392,5 +397,83 @@ func TestWatchRefreshesTheSizeAfterAFailedCheck(t *testing.T) {
 	}
 	if got := window.closes(); got != 1 {
 		t.Errorf("Game Window closed %d times, want 1 (when the loop stops): a failed Check alone does not lose it", got)
+	}
+}
+
+// An Open error that wraps capture.ErrUnsupported ends the loop at once:
+// watch returns it, opens only once and logs no retry.
+func TestWatchStopsOnUnsupportedCapture(t *testing.T) {
+	unsupported := fmt.Errorf("%w on plan9", capture.ErrUnsupported)
+	opener := &fakeOpener{results: []openResult{{err: unsupported}}}
+	cfg := testConfig()
+	cfg.openRetry = 10 * time.Millisecond
+	logs := &syncBuffer{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- watch(ctx, log, cfg, opener.open, tracker.New(log, true)) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(waitTimeout):
+		t.Fatal("watch kept retrying after capture.ErrUnsupported")
+	}
+	if !errors.Is(err, capture.ErrUnsupported) {
+		t.Errorf("watch returned %v, want an error wrapping capture.ErrUnsupported", err)
+	}
+	opener.mu.Lock()
+	defer opener.mu.Unlock()
+	if len(opener.calls) != 1 {
+		t.Errorf("Open called %d times, want 1", len(opener.calls))
+	}
+	for _, line := range []string{"waiting for the Game Window", "retrying"} {
+		if strings.Contains(logs.String(), line) {
+			t.Errorf("log has %q, want no retry or wait line:\n%s", line, logs.String())
+		}
+	}
+}
+
+// Misses and other errors before the unsupported one are still retried.
+func TestWatchStopsOnUnsupportedAfterRetries(t *testing.T) {
+	if capture.ErrUnsupported == nil {
+		t.Fatal("capture.ErrUnsupported is not defined")
+	}
+	opener := &fakeOpener{results: []openResult{
+		{err: capture.ErrNotFound}, {err: errors.New("no display")}, {err: capture.ErrUnsupported},
+	}}
+	log := slog.New(slog.NewTextHandler(&syncBuffer{}, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- watch(ctx, log, testConfig(), opener.open, tracker.New(log, true)) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, capture.ErrUnsupported) {
+			t.Errorf("watch returned %v, want capture.ErrUnsupported", err)
+		}
+	case <-time.After(waitTimeout):
+		t.Fatal("watch did not stop on capture.ErrUnsupported")
+	}
+	if len(opener.calls) != 3 {
+		t.Errorf("Open called %d times, want 3", len(opener.calls))
+	}
+}
+
+// A loop ended by its context returns no error.
+func TestWatchReturnsNilWhenItsContextEnds(t *testing.T) {
+	opener := &fakeOpener{}
+	log := slog.New(slog.NewTextHandler(&syncBuffer{}, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- watch(ctx, log, testConfig(), opener.open, tracker.New(log, true)) }()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("watch returned %v, want nil", err)
+		}
+	case <-time.After(waitTimeout):
+		t.Fatal("watch did not return after its context ended")
 	}
 }

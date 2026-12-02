@@ -20,9 +20,15 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// run parses args, watches the game until SIGINT or SIGTERM and returns the
-// exit code.
+// run parses args, watches the game until SIGINT or SIGTERM, or until it finds
+// Game Window capture unsupported on this OS, and returns the exit code.
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWith(args, stdout, stderr, capture.Open)
+}
+
+// runWith is run with the opener of the Game Window given: it stops with exit
+// code 1 as soon as open reports capture.ErrUnsupported.
+func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	cfg, err := parseFlags(args, stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -56,7 +62,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if ls := startLiveSplit(ctx, log, cfg.livesplit); ls != nil {
 		sinks = append(sinks, ls)
 	}
-	watch(ctx, log, cfg, capture.Open, tracker.New(log, true, sinks...))
+	if err := watch(ctx, log, cfg, open, tracker.New(log, true, sinks...)); err != nil {
+		log.Error("cannot watch the Game Window", "err", err)
+		return 1
+	}
 	log.Info("d2r-igt stopped")
 	return 0
 }
