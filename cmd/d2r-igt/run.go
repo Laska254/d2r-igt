@@ -29,7 +29,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 // runWith is run with the opener of the Game Window given: it stops with exit
 // code 1 as soon as open reports capture.ErrUnsupported.
 func runWith(args []string, stdout, stderr io.Writer, open opener) int {
-	_ = open // stub: the dev honours it
 	cfg, err := parseFlags(args, stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -60,7 +59,7 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	if lso != nil {
 		sinks = append(sinks, lso)
 	}
-	if err := watch(ctx, log, cfg, capture.Open, tracker.New(log, true, sinks...)); err != nil {
+	if err := watch(ctx, log, cfg, open, tracker.New(log, true, sinks...)); err != nil {
 		log.Error("cannot watch the Game Window", "err", err)
 		return 1
 	}

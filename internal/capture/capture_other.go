@@ -7,8 +7,8 @@ import (
 	"runtime"
 )
 
-// open is not implemented outside Linux yet: it returns an error saying
-// window capture is not implemented on this OS.
+// open is not implemented outside Linux yet: it returns an error wrapping
+// ErrUnsupported.
 func open(string) (Window, error) {
-	return nil, fmt.Errorf("game window capture is not implemented on %s yet", runtime.GOOS)
+	return nil, fmt.Errorf("%w (%s)", ErrUnsupported, runtime.GOOS)
 }

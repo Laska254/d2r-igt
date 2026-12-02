@@ -11,7 +11,7 @@ var ErrNotFound = errors.New("game window not found")
 
 // ErrUnsupported means Game Window capture is not implemented on this OS, so
 // retrying Open can never succeed.
-var ErrUnsupported error
+var ErrUnsupported = errors.New("game window capture is not supported on this OS")
 
 // Window is an open Game Window. Size and Rects read it at its full
 // resolution; Rects fetches every rectangle of a batch in one round trip to
