@@ -24,6 +24,7 @@ func TestParseFlagsDefaults(t *testing.T) {
 		step:         2,
 		title:        "Diablo II: Resurrected",
 		lso:          "127.0.0.1:16840",
+		livesplit:    "localhost:16834",
 		openRetry:    3 * time.Second,
 		refreshEvery: time.Second,
 	}
@@ -35,7 +36,7 @@ func TestParseFlagsDefaults(t *testing.T) {
 func TestParseFlagsReadsEveryFlag(t *testing.T) {
 	args := []string{
 		"-interval", "100ms", "-step", "3", "-title", "D2R", "-log", "/tmp/d2r-igt.log",
-		"-stats", "10s", "-lso", "0.0.0.0:1234", "-v", "-version",
+		"-stats", "10s", "-lso", "0.0.0.0:1234", "-livesplit", "192.168.0.5:16834", "-v", "-version",
 	}
 	cfg, err := parseFlags(args, &bytes.Buffer{})
 	if err != nil {
@@ -49,6 +50,7 @@ func TestParseFlagsReadsEveryFlag(t *testing.T) {
 		logPath:      "/tmp/d2r-igt.log",
 		stats:        10 * time.Second,
 		lso:          "0.0.0.0:1234",
+		livesplit:    "192.168.0.5:16834",
 		verbose:      true,
 		openRetry:    3 * time.Second,
 		refreshEvery: time.Second,
@@ -69,12 +71,23 @@ func TestParseFlagsLsoEmptyDisables(t *testing.T) {
 	}
 }
 
+// An empty -livesplit turns the LiveSplit client off.
+func TestParseFlagsLivesplitEmptyDisables(t *testing.T) {
+	cfg, err := parseFlags([]string{"-livesplit", ""}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("parseFlags error = %v", err)
+	}
+	if cfg.livesplit != "" {
+		t.Errorf("livesplit = %q, want empty", cfg.livesplit)
+	}
+}
+
 func TestParseFlagsHelpListsEveryFlag(t *testing.T) {
 	var stderr bytes.Buffer
 	if _, err := parseFlags([]string{"-h"}, &stderr); !errors.Is(err, flag.ErrHelp) {
 		t.Errorf("parseFlags(-h) error = %v, want flag.ErrHelp", err)
 	}
-	for _, name := range []string{"-interval", "-step", "-title", "-log", "-stats", "-lso", "-v", "-version"} {
+	for _, name := range []string{"-interval", "-step", "-title", "-log", "-stats", "-lso", "-livesplit", "-v", "-version"} {
 		if !strings.Contains(stderr.String(), name) {
 			t.Errorf("usage does not list %s:\n%s", name, stderr.String())
 		}

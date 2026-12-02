@@ -40,6 +40,9 @@ type config struct {
 	stats time.Duration
 	// lso is -lso: the address LiveSplit One connects to; empty disables it.
 	lso string
+	// livesplit is -livesplit: the address of LiveSplit's TCP server; empty
+	// disables it.
+	livesplit string
 	// verbose is -v: log at debug level.
 	verbose bool
 	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
@@ -71,6 +74,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.DurationVar(&cfg.stats, "stats", 0, "log the average Check cost this often (0 = off)")
 	fs.StringVar(&cfg.saves, "saves", "", "Save Folders separated like PATH (default: look for them)")
 	fs.StringVar(&cfg.lso, "lso", "127.0.0.1:16840", "address LiveSplit One connects to with \"Connect to Server\" (empty = off)")
+	fs.StringVar(&cfg.livesplit, "livesplit", "localhost:16834", "address of LiveSplit's TCP server (Control > Start TCP Server; empty = off)")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err

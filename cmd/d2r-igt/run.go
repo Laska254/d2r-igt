@@ -53,6 +53,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if lso != nil {
 		sinks = append(sinks, lso)
 	}
+	if ls := startLiveSplit(ctx, log, cfg.livesplit); ls != nil {
+		sinks = append(sinks, ls)
+	}
 	watch(ctx, log, cfg, capture.Open, tracker.New(log, true, sinks...))
 	log.Info("d2r-igt stopped")
 	return 0
@@ -90,4 +93,15 @@ func serveLiveSplitOne(ctx context.Context, log *slog.Logger, lso *timer.LiveSpl
 	if err := lso.Serve(ctx, ln); err != nil {
 		log.Error("LiveSplit One server stopped", "err", err)
 	}
+}
+
+// startLiveSplit starts a client for LiveSplit's TCP server at addr, running
+// until ctx is done. It returns nil when addr is empty (the client is off).
+func startLiveSplit(ctx context.Context, log *slog.Logger, addr string) *timer.LiveSplit {
+	if addr == "" {
+		return nil
+	}
+	ls := timer.NewLiveSplit(addr, log)
+	go ls.Run(ctx)
+	return ls
 }
