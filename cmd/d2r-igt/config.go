@@ -24,6 +24,9 @@ const defaultOpenRetry = 3 * time.Second
 // trips, so the size read is not part of every Check).
 const defaultRefreshEvery = time.Second
 
+// defaultSaveEvery is how often a Save Folder is listed for new characters.
+const defaultSaveEvery = time.Second
+
 // config is what the flags set.
 type config struct {
 	// version is -version: print the version and exit.
@@ -48,6 +51,11 @@ type config struct {
 	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
 	// means look for them. It stays a string so config remains comparable.
 	saves string
+	// autostart is -autostart: a new Offline Character starts a Run.
+	autostart bool
+	// saveEvery is the time between two listings of a Save Folder. It is
+	// not a flag: parseFlags sets it to defaultSaveEvery.
+	saveEvery time.Duration
 	// openRetry is the time between attempts to open the Game Window. It is
 	// not a flag: parseFlags sets it to defaultOpenRetry.
 	openRetry time.Duration

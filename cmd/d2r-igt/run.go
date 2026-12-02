@@ -114,3 +114,11 @@ func startLiveSplit(ctx context.Context, log *slog.Logger, addr string) *timer.L
 	go ls.Run(ctx)
 	return ls
 }
+
+// startAutoStart starts one saves.Watcher per Save Folder (cfg.saveDirs(home)),
+// each polling every cfg.saveEvery until ctx is done. Every new Offline
+// Character calls track.StartRun with the current time and its name. It does
+// nothing when cfg.autostart is false or there is no Save Folder; with none,
+// it says so in the log.
+func startAutoStart(ctx context.Context, log *slog.Logger, cfg config, home string, track *tracker.Tracker) {
+}

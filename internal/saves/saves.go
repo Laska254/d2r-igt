@@ -1,9 +1,12 @@
 package saves
 
 import (
+	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // FolderName is the Save Folder's name inside "Saved Games".
@@ -79,3 +82,21 @@ func expand(base string, parts []string) []string {
 	}
 	return out
 }
+
+// Watcher reports Offline Characters created in one Save Folder. Only the
+// names of the files are listed; their contents are never read (ADR-0002).
+type Watcher struct {
+	// Dir is the Save Folder.
+	Dir string
+	// Interval is the time between two listings of Dir.
+	Interval time.Duration
+	// Log gets one warning per streak of failed listings.
+	Log *slog.Logger
+}
+
+// Run lists Dir every Interval until ctx ends and calls onNew with the name
+// (without ".d2s") of each Offline Character whose .d2s file appeared since
+// the last listing. Files present at the first successful listing are not
+// reported; a name that disappears and appears again is. Other files, such
+// as the 0-byte .ctlo files of Online Characters, never count.
+func (w *Watcher) Run(ctx context.Context, onNew func(name string)) {}
