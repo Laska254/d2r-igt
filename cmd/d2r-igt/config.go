@@ -43,6 +43,9 @@ type config struct {
 	// livesplit is -livesplit: the address of LiveSplit's TCP server; empty
 	// disables it.
 	livesplit string
+	// state is -state: the state file for the OBS plugin's Auto Splitter;
+	// empty disables it.
+	state string
 	// verbose is -v: log at debug level.
 	verbose bool
 	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
