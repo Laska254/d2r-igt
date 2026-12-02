@@ -62,7 +62,6 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	if ls := startLiveSplit(ctx, log, cfg.livesplit); ls != nil {
 		sinks = append(sinks, ls)
 	}
-	watch(ctx, log, cfg, capture.Open, tracker.New(log, true, sinks...))
 	if err := watch(ctx, log, cfg, open, tracker.New(log, true, sinks...)); err != nil {
 		log.Error("cannot watch the Game Window", "err", err)
 		return 1
