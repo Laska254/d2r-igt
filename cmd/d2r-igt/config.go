@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Laska254/d2r-igt/internal/saves"
 )
 
 // defaultTitle is the Game Window's title, as D2R sets it: the -title default.
@@ -124,5 +126,14 @@ func openLogFile(path string) (*os.File, error) {
 // saveDirs returns the Save Folders to watch: the -saves list, split like PATH
 // with empty entries dropped, or, when -saves is not set, saves.FindDirs(home).
 func (c config) saveDirs(home string) []string {
-	return nil
+	if c.saves == "" {
+		return saves.FindDirs(home)
+	}
+	var dirs []string
+	for _, d := range filepath.SplitList(c.saves) {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
 }
