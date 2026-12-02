@@ -40,6 +40,9 @@ type config struct {
 	stats time.Duration
 	// lso is -lso: the address LiveSplit One connects to; empty disables it.
 	lso string
+	// livesplit is -livesplit: the address of LiveSplit's TCP server; empty
+	// disables it.
+	livesplit string
 	// verbose is -v: log at debug level.
 	verbose bool
 	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
