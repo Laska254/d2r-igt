@@ -378,3 +378,27 @@ func lastBrightFromEnd(line []uint8) int {
 	}
 	return len(line)
 }
+
+// Screen is what a Check saw in the Game Window.
+type Screen int
+
+const (
+	// Playing is neither a Loading Screen nor a Menu.
+	Playing Screen = iota
+	// LoadingScreen is the dark box in the centre or the logo in the corner.
+	LoadingScreen
+	// Menu is a start-up screen, the main menu, character select or
+	// creation, the lobby or the save & exit screen.
+	Menu
+)
+
+// Classify tells what the frame shows: a Loading Screen, a Menu or play. A
+// Loading Screen wins over a Menu. Together with the Loading Screen check it
+// reads at most two batches of lines (ADR-0001).
+func Classify(frame Frame) Screen {
+	// Stub: Menus are not told apart yet.
+	if Loading(frame) {
+		return LoadingScreen
+	}
+	return Playing
+}

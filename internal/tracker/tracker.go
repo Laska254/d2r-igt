@@ -20,6 +20,19 @@ type Sink interface {
 // hold, a Check made before it appears would resume Game Time too early.
 const StartHold = 500 * time.Millisecond
 
+// Screen is what a Check saw in the Game Window.
+type Screen int
+
+const (
+	// Playing is neither a Loading Screen nor a Menu: Game Time runs.
+	Playing Screen = iota
+	// LoadingScreen pauses Game Time.
+	LoadingScreen
+	// Menu pauses Game Time: a start-up screen, the main menu, character
+	// select or creation, the lobby, the save & exit screen.
+	Menu
+)
+
 // Tracker turns Checks and new Offline Characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so its state survives
 // the Game Window closing and reopening. A Tracker is safe for
@@ -43,9 +56,12 @@ func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
 	return &Tracker{log: log, gameTimeMode: gameTimeMode, sinks: sinks}
 }
 
-// Observe records a Check made at now and tells the Sinks when it changes
-// whether a Loading Screen is shown.
-func (tracker *Tracker) Observe(now time.Time, loading bool) {
+// Observe records a Check made at now that saw screen and tells the Sinks
+// when it changes whether Game Time is paused: it is on a Loading Screen or
+// a Menu, and resumes on play. Going from a Menu to a Loading Screen sends
+// nothing.
+func (tracker *Tracker) Observe(now time.Time, screen Screen) {
+	loading := screen == LoadingScreen
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
 	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) || loading == tracker.loading {

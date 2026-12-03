@@ -41,3 +41,12 @@ full text is in the d2r-lrt-windows section of [LICENSE](../../../LICENSE).
 Their other test images are left out: the 1920x1080 ones are resizes of the
 3840x2160 ones, the 1920x1200 and 2048x1536 ones are letterboxed by hand, and
 the 1280x720 and `2560x1440-4-tick-*` ones are already above.
+
+## Menu captures
+
+The user's own captures of D2R 3.4.95032 at 1920x1080, current graphics.
+
+| File | Shows | Graphics |
+|---|---|---|
+| `1920x1080-menu-empty.png` | Menu: character screen, empty Offline list | current |
+| `1920x1080-menu-select.png` | Menu: character screen with a character selected (what a Run sees after save & exit) | current |

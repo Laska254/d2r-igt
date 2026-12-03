@@ -319,7 +319,7 @@ func TestWatchLogsNoCheckCostWithoutStats(t *testing.T) {
 	}
 }
 
-// A Check costs at most two round trips (ADR-0001), and detect.Loading
+// A Check costs at most two round trips (ADR-0001), and detect.Classify
 // spends both, so the size is not read on every Check: only on the first
 // Check on a window and then at most once per refreshEvery.
 func TestWatchRefreshesTheSizeFarLessOftenThanItChecks(t *testing.T) {

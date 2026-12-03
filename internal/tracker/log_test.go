@@ -15,10 +15,10 @@ func TestObserveLogsEachChangeOnce(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&logged, nil))
 	tracker := New(log, true, &fakeSink{})
 
-	tracker.Observe(start, true)
-	tracker.Observe(start.Add(time.Second), true)
-	tracker.Observe(start.Add(2*time.Second), false)
-	tracker.Observe(start.Add(3*time.Second), false)
+	tracker.Observe(start, LoadingScreen)
+	tracker.Observe(start.Add(time.Second), LoadingScreen)
+	tracker.Observe(start.Add(2*time.Second), Playing)
+	tracker.Observe(start.Add(3*time.Second), Playing)
 
 	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
 	if len(lines) != 2 {
