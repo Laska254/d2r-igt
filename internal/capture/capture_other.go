@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package capture
 
@@ -7,7 +7,7 @@ import (
 	"runtime"
 )
 
-// open is not implemented outside Linux yet: it returns an error wrapping
+// open is not implemented outside Linux and Windows: it returns an error wrapping
 // ErrUnsupported.
 func open(string) (Window, error) {
 	return nil, fmt.Errorf("%w (%s)", ErrUnsupported, runtime.GOOS)

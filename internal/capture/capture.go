@@ -9,18 +9,18 @@ import (
 // ErrNotFound means no viewable Game Window with the title exists right now.
 var ErrNotFound = errors.New("game window not found")
 
-// ErrUnsupported means Game Window capture is not implemented on this OS, so
+// ErrUnsupported means Game Window capture is not implemented on this OS (it exists on Linux and Windows), so
 // retrying Open can never succeed.
 var ErrUnsupported = errors.New("game window capture is not supported on this OS")
 
 // Window is an open Game Window. Size and Rects read it at its full
-// resolution; Rects fetches every rectangle of a batch in one round trip to
-// the display server.
+// resolution; Rects fetches every rectangle of a batch together (one round trip
+// to the X server on Linux).
 type Window interface {
 	detect.Source
 	// Refresh re-reads the window's size; it fails once the window is gone.
 	Refresh() error
-	// Close ends the connection to the display server.
+	// Close releases what Open acquired.
 	Close() error
 }
 
