@@ -26,6 +26,10 @@ component_management:
       name: cmd/d2r-igt
       paths:
         - "cmd/d2r-igt/**"
+    - component_id: cmd-d2r-igt-autosplitter
+      name: cmd/d2r-igt-autosplitter
+      paths:
+        - "cmd/d2r-igt-autosplitter/**"
     - component_id: capture
       name: internal/capture
       paths:
@@ -63,10 +67,10 @@ component_management:
 ignore:
   # main() is one line: os.Exit(run(...)); run is tested.
   - "cmd/*/main.go"
-  # WebAssembly Auto Splitter: runs only inside the OBS LiveSplit One plugin;
-  # the non-wasm build (main_other.go) only prints how to build the Auto
-  # Splitter and exits; it holds no logic worth a test.
-  - "cmd/d2r-igt-autosplitter"
+  # Auto Splitter glue: main_wasip1.go runs only inside the OBS LiveSplit One
+  # plugin; main_other.go (non-wasm build) only prints how to build the Auto
+  # Splitter and exits. logic.go is tested on the host and stays guarded.
+  - "cmd/d2r-igt-autosplitter/main_*.go"
   # Windows-only code: the Linux runner cannot run it.
   - "**/*_windows.go"
   # macOS-only code: the Linux runner cannot run it.
