@@ -1,57 +1,67 @@
 package detect
 
 // The character screen, where save & exit leads, is framed by two stone
-// panels. Along a row, each panel shows a light rim at the edge that faces the
-// scene, with darker stone beside it, and the right panel a second rim at the
-// frame's edge. No other screen of the game shows these light vertical rims at
-// these places on most rows: a Loading Screen is dark, and play shows scenery
-// or panels at other places. Menu looks for exactly that and tests nothing
-// else (not the Esc menu, not overlays).
+// panels. On the rows through the middle of the screen, each panel shows a
+// light vertical line at the edge that faces the scene: lighter than the
+// stone outside it by more than menuContrast and than the scene inside it by
+// more than menuSceneContrast. A Menu needs both lines, in one column each,
+// on every centre row. Only these inner lines are read; the right panel's
+// outer edge is not, since next to a Windowed Game Window's light Wine
+// border it looks like a line on every row of plain play.
 //
-// It reads the rows the Loading Screen check has read anyway (the centre
-// probes' and the logo probes'), so it adds no line and no pixel to a Check.
+// Measured on the captures in testdata: the character screens show both lines
+// on all 5 centre rows (margin: none to spare, every row counts), play shows
+// at most 2 of the 5 on one side in the closest capture; a Loading Screen
+// shows none. The two HUD/logo rows are not read: the
+// HUD is light at these places during all play. The Esc menu and overlays are
+// not special-cased, and not tested.
+//
+// It reads rows the Loading Screen check has read anyway (the centre
+// probes'), so it adds no line and no pixel to a Check.
 
-// menuPairs are the rim and the darker stone beside it, in thousandths of the
-// game area's height, measured from the edge of the game area: left panel's
-// inner rim (from the left edge), right panel's inner rim and its outer rim
-// (from the right edge). The panels are drawn at a width tied to the height,
-// so these places do not move with the aspect ratio. They were calibrated on
-// 16:9 only; other aspect ratios are unchecked.
-var menuPairs = [3]struct {
-	fromRight  bool
-	rim, stone int
+// menuRim are the places of the rims, in thousandths of the game area's
+// height, measured from the edge of the game area: left panel's inner rim
+// (from the left edge) and right panel's inner rim (from the right edge). The
+// panels are drawn at a width tied to the height, so these places do not move
+// with the aspect ratio. They were calibrated on 16:9 only; other aspect
+// ratios are unchecked.
+var menuRim = [2]struct {
+	fromRight bool
+	place     int
 }{
-	{false, 350, 295},
-	{true, 350, 295},
-	{true, 16, 107},
+	{false, 350},
+	{true, 350},
 }
 
-// menuSlack is how many columns either side of a place still count: the rims
-// are thinner than a column of a small frame, and a Wine frame shifts them.
-const menuSlack = 1
-
 const (
+	// menuStone is how far outside a rim the stone is read, and menuScene
+	// how far inside it the scene is read, in thousandths of the game
+	// area's height. The rim is about 3 columns wide on a 160 column frame.
+	menuStone = 55
+	menuScene = 40
+	// menuSlack is how many columns either side of a place still count: the
+	// rims are thinner than a column of a small frame, and a Wine frame
+	// shifts them. The rim must be in the same column on every row.
+	menuSlack = 1
 	// menuContrast is how much brighter, in red, a rim is than the stone
-	// beside it where it counts.
-	menuContrast = 15
-	// menuShare is the least share of the places (a rim on a row) that must
-	// count, in percent: the character screen shows about 85, play and Loading
-	// Screens 15 or less.
-	menuShare = 60
+	// outside it; menuSceneContrast how much brighter than the scene inside
+	// it (the scene beside a rim is lighter than the stone, so it is less).
+	menuContrast      = 15
+	menuSceneContrast = 4
 )
 
-// menuRows are the rows Menu reads: the ones Loading reads for the centre box
-// and the logo.
+// menuRows are the rows Menu reads: the ones Loading reads for the centre box.
 func (area gameArea) menuRows() []int {
-	rows := make([]int, 0, len(centreProbes)+2)
+	rows := make([]int, 0, len(centreProbes))
 	for _, thousandths := range centreProbes {
 		rows = append(rows, area.row(thousandths))
 	}
-	return append(rows, area.row(logoNearRow), area.row(logoFarRow))
+	return rows
 }
 
-// menu reports whether enough rim places of the rows are lighter than the
-// stone beside them. A frame with no size is no Menu.
+// menu reports whether both panels show a light vertical line (one column,
+// lighter than the stone outside it and the scene inside it) on every centre
+// row. A frame with no size is no Menu.
 func (area gameArea) menu() bool {
 	if area.width <= 0 || area.height <= 0 {
 		return false
@@ -62,18 +72,49 @@ func (area gameArea) menu() bool {
 	if batch, batched := area.frame.(prefetcher); batched {
 		batch.Prefetch(nil, rows)
 	}
-	counted := 0
-	for _, row := range rows {
-		line := area.frame.Row(row)
-		for _, pair := range menuPairs {
-			rim := brightest(line, area.edgeColumn(pair.fromRight, pair.rim))
-			stone := int(line[area.edgeColumn(pair.fromRight, pair.stone)])
-			if rim > stone+menuContrast {
-				counted++
-			}
+	lines := make([][]uint8, len(rows))
+	for index, row := range rows {
+		lines[index] = area.frame.Row(row)
+	}
+	for _, rim := range menuRim {
+		if !area.hasLine(lines, rim.fromRight, rim.place) {
+			return false
 		}
 	}
-	return counted*100 >= len(rows)*len(menuPairs)*menuShare
+	return true
+}
+
+// hasLine reports whether one column near the rim's place is lighter than the
+// stone outside it and the scene inside it on every one of lines.
+func (area gameArea) hasLine(lines [][]uint8, fromRight bool, place int) bool {
+	stone := area.innerHeight() * menuStone / probeDenominator
+	scene := area.innerHeight() * menuScene / probeDenominator
+	centre := area.edgeColumn(fromRight, place)
+	inward := 1
+	if fromRight {
+		inward = -1
+	}
+	for column := centre - menuSlack; column <= centre+menuSlack; column++ {
+		if litOnEveryRow(lines, column, column-inward*stone, column+inward*scene) {
+			return true
+		}
+	}
+	return false
+}
+
+// litOnEveryRow reports whether column is lighter than stoneAt and sceneAt
+// on every line. A column outside the frame is not.
+func litOnEveryRow(lines [][]uint8, column, stoneAt, sceneAt int) bool {
+	for _, line := range lines {
+		if min(column, stoneAt, sceneAt) < 0 || max(column, stoneAt, sceneAt) >= len(line) {
+			return false
+		}
+		rim := int(line[column])
+		if rim <= int(line[stoneAt])+menuContrast || rim <= int(line[sceneAt])+menuSceneContrast {
+			return false
+		}
+	}
+	return true
 }
 
 // edgeColumn returns the frame column at thousandths of the game area's height
@@ -84,13 +125,4 @@ func (area gameArea) edgeColumn(fromRight bool, thousandths int) int {
 		return area.left + area.innerWidth() - 1 - offset
 	}
 	return area.left + offset
-}
-
-// brightest returns the largest value within menuSlack of index.
-func brightest(line []uint8, index int) int {
-	most := 0
-	for at := max(index-menuSlack, 0); at <= min(index+menuSlack, len(line)-1); at++ {
-		most = max(most, int(line[at]))
-	}
-	return most
 }
