@@ -1,7 +1,7 @@
 # Never download a newer Go: everything builds with the local Go 1.24.
 export GOTOOLCHAIN := local
 
-.PHONY: build autosplitter test vet cross clean ci
+.PHONY: build autosplitter test vet cross clean ci release
 
 build:
 	go build -o d2r-igt ./cmd/d2r-igt
@@ -23,6 +23,18 @@ cross:
 	GOOS=windows go build -o /dev/null ./cmd/d2r-igt
 	GOOS=darwin go build -o /dev/null ./cmd/d2r-igt
 	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o /dev/null ./cmd/d2r-igt-autosplitter
+
+# Release files in dist/. VERSION is the tag, e.g. make release VERSION=v0.1.0.
+# The code has no cgo, so CGO_ENABLED=0 gives a static binary that runs on any Linux.
+VERSION ?= dev
+
+release:
+	rm -rf dist
+	mkdir -p dist
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o dist/d2r-igt-linux-amd64 ./cmd/d2r-igt
+	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -trimpath -o dist/d2r-igt-autosplitter.wasm ./cmd/d2r-igt-autosplitter
+	cp LICENSE dist/LICENSE
+	cd dist && sha256sum d2r-igt-linux-amd64 d2r-igt-autosplitter.wasm LICENSE > checksums.txt
 
 clean:
 	rm -f d2r-igt d2r-igt.exe d2r-igt-autosplitter.wasm coverage.out
