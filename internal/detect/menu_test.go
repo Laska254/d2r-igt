@@ -84,7 +84,7 @@ func TestClassifyFindsTheWindowedCharacterScreenAsAMenu(t *testing.T) {
 // The character screen is animated (fire, fog, the idle character), so a Menu
 // is called on every frame of it, not on some. Each capture is a different
 // moment of the idle animation, Windowed 1280x720 inside Wine's frame, taken
-// untouched (Offline list, character standing); the current Classify missed
+// untouched (Offline list, character standing); the rim check of #40 missed
 // each of them at one or more steps.
 func TestClassifyFindsEveryFrameOfTheAnimatedCharacterScreenAsAMenu(t *testing.T) {
 	for index := 1; index <= 6; index++ {
@@ -135,89 +135,180 @@ func TestClassifyOfAnEmptyFrameIsPlaying(t *testing.T) {
 	}
 }
 
-// Synthetic frames for the one-sided and HUD rules. The frame is 1600x900
-// with no dark pixel in its middle row and column, so the whole frame is the
-// game area. A lit side is a light column on a row at 350 thousandths of the
-// height from the left edge (left) or the right edge (right) on a darker scene.
+// Synthetic character screens draw the stored profiles (menuStretches) on the
+// five centre rows of a flat 1600x900 frame: one light-or-dark pixel per
+// profile value, where the stretch is read, so a shift of a few columns or a
+// wrong shape shows. The frame is 10 logical pixels per reference pixel, so
+// the places are exact.
 const (
 	synthWidth, synthHeight = 1600, 900
-	synthRimOffset          = 315 // 350 thousandths of 900
-	synthScene, synthRim    = 60, 120
+	synthScene              = 40
 )
 
-// synthRows returns the centre rows (what the Loading Screen reads for its
-// centre box) and the two logo rows, which lie on the HUD in play.
-func synthRows() (centre []int, hud []int) {
-	area := gameArea{width: synthWidth, height: synthHeight}
-	for _, thousandths := range centreProbes {
-		centre = append(centre, area.row(thousandths))
-	}
-	return centre, []int{area.row(logoNearRow), area.row(logoFarRow)}
-}
+// synthDraw says how one stretch is drawn on one centre row: its value at an
+// index, and the columns it is moved by.
+type synthDraw func(stretch menuStretch, row, index int) (value float64, shift int, drawn bool)
 
-// litRows returns the set of rows a side is lit on.
-func litRows(rows ...[]int) map[int]bool {
-	lit := map[int]bool{}
-	for _, group := range rows {
-		for _, row := range group {
-			lit[row] = true
-		}
-	}
-	return lit
-}
-
-// synthMenu draws a frame with a light column on the left and right side on
-// the given rows.
-func synthMenu(t *testing.T, left, right map[int]bool) *pixelFrame {
+// synthFrame draws every stretch of menuStretches as draw says, on the centre
+// rows.
+func synthFrame(t *testing.T, draw synthDraw) *pixelFrame {
 	t.Helper()
 	frame := newPixelFrame(t, synthWidth, synthHeight)
 	frame.fill(0, 0, synthWidth, synthHeight, synthScene)
-	centre, hud := synthRows()
-	for _, row := range append(centre, hud...) {
-		if left[row] {
-			frame.fill(synthRimOffset, row, synthRimOffset+1, row+1, synthRim)
-		}
-		if right[row] {
-			column := synthWidth - 1 - synthRimOffset
-			frame.fill(column, row, column+1, row+1, synthRim)
+	area := gameArea{width: synthWidth, height: synthHeight}
+	for rowIndex, row := range area.menuRows() {
+		for _, stretch := range menuStretches {
+			for index := range stretch.profile {
+				value, shift, drawn := draw(stretch, rowIndex, index)
+				if !drawn {
+					continue
+				}
+				column := area.stretchColumn(stretch, index, shift)
+				frame.fill(column, row, column+1, row+1, uint8(value))
+			}
 		}
 	}
 	return frame
 }
 
-// One lit side alone is play, whatever the Menu cue is: the left shows on
-// every row and the right nowhere, and the other way round.
-func TestClassifyTakesOneLitPanelAloneForPlay(t *testing.T) {
-	centre, hud := synthRows()
-	all := litRows(centre, hud)
-	none := litRows()
-	for name, frame := range map[string]*pixelFrame{
-		"left only":  synthMenu(t, all, none),
-		"right only": synthMenu(t, none, all),
-	} {
-		if got := Classify(frame); got != Playing {
-			t.Errorf("%s: Classify = %v, want Playing", name, got)
+// profileOf draws the stretch as stored, unmoved.
+func profileOf(stretch menuStretch, _, index int) (float64, int, bool) {
+	return stretch.profile[index], 0, true
+}
+
+// only draws the stretches keep says yes to, as stored.
+func only(keep func(stretch menuStretch, position int) bool) synthDraw {
+	return func(stretch menuStretch, row, index int) (float64, int, bool) {
+		for position, candidate := range menuStretches {
+			if candidate.fromRight == stretch.fromRight && candidate.start == stretch.start {
+				return stretch.profile[index], 0, keep(stretch, position)
+			}
+		}
+		return 0, 0, false
+	}
+}
+
+// With all four stretches drawn as stored the frame is a Menu: the other tests
+// of this section change one thing from it.
+func TestClassifyFindsTheStoredProfilesAsAMenu(t *testing.T) {
+	if got := Classify(synthFrame(t, profileOf)); got != Menu {
+		t.Errorf("Classify = %v, want Menu", got)
+	}
+}
+
+// Both panels and both of their stretches are needed.
+func TestClassifyTakesPartOfTheStretchesForPlay(t *testing.T) {
+	tests := map[string]func(stretch menuStretch, position int) bool{
+		"left panel only":       func(stretch menuStretch, _ int) bool { return !stretch.fromRight },
+		"right panel only":      func(stretch menuStretch, _ int) bool { return stretch.fromRight },
+		"inner rims only":       func(_ menuStretch, position int) bool { return position == 1 || position == 3 },
+		"outer frames only":     func(_ menuStretch, position int) bool { return position == 0 || position == 2 },
+		"all but the last rim":  func(_ menuStretch, position int) bool { return position != 3 },
+		"all but the first one": func(_ menuStretch, position int) bool { return position != 0 },
+	}
+	for name, keep := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := Classify(synthFrame(t, only(keep))); got != Playing {
+				t.Errorf("Classify = %v, want Playing", got)
+			}
+		})
+	}
+}
+
+// The profiles must show on every one of the five rows, at one common shift.
+func TestClassifyNeedsEveryRowAtOneShift(t *testing.T) {
+	tests := map[string]synthDraw{
+		"4 of 5 rows": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			return stretch.profile[index], 0, row != 2
+		},
+		"first row only": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			return stretch.profile[index], 0, row == 0
+		},
+		"one row moved past menuShift": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			if row == 4 {
+				return stretch.profile[index], menuShift + 1, true
+			}
+			return stretch.profile[index], 0, true
+		},
+		"rows at two shifts, each within menuShift": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			if row == 4 {
+				return stretch.profile[index], menuShift, true
+			}
+			return stretch.profile[index], 0, true
+		},
+	}
+	for name, draw := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := Classify(synthFrame(t, draw)); got != Playing {
+				t.Errorf("Classify = %v, want Playing", got)
+			}
+		})
+	}
+}
+
+// All rows at one shift within menuShift towards the inside are still a Menu:
+// the slack is real. (Away from the edge, the right panel's outer frame, which
+// starts at the last column, has no room.)
+func TestClassifyAllowsOneCommonShiftWithinMenuShift(t *testing.T) {
+	for shift := 0; shift <= menuShift; shift++ {
+		draw := func(stretch menuStretch, _, index int) (float64, int, bool) {
+			return stretch.profile[index], shift, true
+		}
+		if got := Classify(synthFrame(t, draw)); got != Menu {
+			t.Errorf("shift %d: Classify = %v, want Menu", shift, got)
 		}
 	}
 }
 
-// The HUD lights both sides in play: light on the two logo rows, alone or
-// with part of the centre rows, is no Menu.
-func TestClassifyTakesLitHudRowsForPlay(t *testing.T) {
-	centre, hud := synthRows()
-	four := litRows(centre[:4], hud)
-	tests := []struct {
-		name        string
-		left, right map[int]bool
-	}{
-		{"HUD rows only", litRows(hud), litRows(hud)},
-		{"4 of 5 centre rows each side, HUD lit", four, four},
-		{"4 of 5 on the left only, HUD lit", four, litRows(centre, hud)},
-		{"4 of 5 on the right only, HUD lit", litRows(centre, hud), four},
+// rotated returns the profile with its first values moved to the end: as much
+// contrast, another shape. The rotation chosen is the first whose correlation
+// with the profile lies between a loose menuMatch (-0.5) and menuMatch, so
+// that both a lowered menuMatch and a missing correlation check show.
+func rotated(t *testing.T, profile []float64) []float64 {
+	t.Helper()
+	for by := 1; by < len(profile); by++ {
+		other := append(append([]float64{}, profile[by:]...), profile[:by]...)
+		if r := pearson(other, profile); r > -0.5 && r < menuMatch {
+			return other
+		}
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := Classify(synthMenu(t, test.left, test.right)); got != Playing {
+	t.Fatalf("no rotation of %v correlates between -0.5 and %.1f", profile, menuMatch)
+	return nil
+}
+
+// One stretch with contrast but the wrong shape ends the Menu, whichever it is,
+// while the other three are right.
+func TestClassifyTakesAStretchOfTheWrongShapeForPlay(t *testing.T) {
+	for wrong, stretch := range menuStretches {
+		other := rotated(t, stretch.profile)
+		draw := func(candidate menuStretch, _, index int) (float64, int, bool) {
+			if candidate.fromRight == stretch.fromRight && candidate.start == stretch.start {
+				return other[index], 0, true
+			}
+			return candidate.profile[index], 0, true
+		}
+		t.Run(fmt.Sprint("stretch ", wrong), func(t *testing.T) {
+			if got := Classify(synthFrame(t, draw)); got != Playing {
+				t.Errorf("Classify = %v, want Playing", got)
+			}
+		})
+	}
+}
+
+// One stretch of the right shape but flatter than menuRange ends the Menu: it
+// is noise, not a panel.
+func TestClassifyTakesAFlatStretchOfTheRightShapeForPlay(t *testing.T) {
+	for flat, stretch := range menuStretches {
+		draw := func(candidate menuStretch, _, index int) (float64, int, bool) {
+			value := candidate.profile[index]
+			if candidate.fromRight == stretch.fromRight && candidate.start == stretch.start {
+				// A quarter of the contrast around the middle of 19..80: under 20.
+				value = 50 + (value-50)/4
+			}
+			return value, 0, true
+		}
+		t.Run(fmt.Sprint("stretch ", flat), func(t *testing.T) {
+			if got := Classify(synthFrame(t, draw)); got != Playing {
 				t.Errorf("Classify = %v, want Playing", got)
 			}
 		})

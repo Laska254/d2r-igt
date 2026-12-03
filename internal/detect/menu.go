@@ -26,8 +26,11 @@ import "math"
 // Measured on the captures in testdata, as the worst of the four stretches
 // (area average and steps 1 to 3 alike): the character screens, Fullscreen,
 // resized and Windowed, score 0.52 or better (0.68 or better but for step 3
-// in a 1280x720 Wine frame); the best play capture scores 0.04. A Loading
-// Screen is answered before this runs.
+// in a 1280x720 Wine frame). Every play capture scores -1: on at least one
+// stretch every value lies outside the line, or the values vary by less than
+// menuRange. In a Wine frame the outer stretches also match plain play (0.52
+// to 0.57 on the left, 0.29 to 0.37 on the right, the Wine border), so there
+// the inner rims decide. A Loading Screen is answered before this runs.
 //
 // It reads rows the Loading Screen check has read anyway (the centre
 // probes'), so it adds no line and no pixel to a Check, except that, when the
