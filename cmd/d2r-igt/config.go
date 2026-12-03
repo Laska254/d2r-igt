@@ -92,6 +92,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&cfg.state, "state", timer.DefaultStatePath(), "state file for the Auto Splitter of the OBS plugin (empty = off)")
 	fs.StringVar(&cfg.livesplit, "livesplit", "localhost:16834", "address of LiveSplit's TCP server (Control > Start TCP Server; empty = off)")
 	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
+	fs.BoolVar(&cfg.menuPause, "menu-pause", false, "pause Game Time on the character screen after save & exit")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err

@@ -139,6 +139,10 @@ func (loop *checkLoop) check(window capture.Window) bool {
 	}
 	frame := detect.NewSampledFrame(window, loop.cfg.step)
 	screen := screenOf(detect.Classify(frame))
+	if screen == tracker.Menu && !loop.cfg.menuPause {
+		// The Menu pause is opt-in: off, the character screen is play.
+		screen = tracker.Playing
+	}
 	if err := frame.Err(); err != nil {
 		loop.stale = true
 		loop.failed++
