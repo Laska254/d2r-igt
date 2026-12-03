@@ -356,3 +356,18 @@ func TestServeReturnsTheListenerError(t *testing.T) {
 		t.Error("Serve on a closed listener = nil, want an error")
 	}
 }
+
+func TestDropAfterSlowDropIsANoOp(t *testing.T) {
+	s := NewLiveSplitOne(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	slow := &lsoClient{send: make(chan string, 1)}
+	s.mu.Lock()
+	s.clients = map[*lsoClient]struct{}{slow: {}}
+	s.mu.Unlock()
+
+	s.SetLoading(true)
+	s.SetLoading(false) // overflows: enqueue drops the client
+	s.drop(slow)        // the handler's deferred drop: must not close twice
+	if got := s.clientCount(); got != 0 {
+		t.Errorf("clients = %d, want 0", got)
+	}
+}

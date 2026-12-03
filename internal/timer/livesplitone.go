@@ -176,12 +176,10 @@ func (s *LiveSplitOne) serve(w http.ResponseWriter, r *http.Request) {
 	go s.readEvents(ctx, cancel, conn, c)
 
 	// Whatever ends the connection (the browser leaving, a failed read, the
-	// server stopping) ends ctx; dropping the client then closes its queue
-	// and ends the loop below. A client dropped for being slow ends it too.
-	go func() {
-		<-ctx.Done()
-		s.drop(c)
-	}()
+	// server stopping) ends ctx and so the loop below. The client is removed
+	// before the handler returns, so Serve's wait covers it. A client dropped
+	// for being slow is already removed and its queue closed.
+	defer s.drop(c)
 	for {
 		select {
 		case <-ctx.Done():
