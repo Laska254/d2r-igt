@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jezek/xgb"
@@ -365,4 +366,96 @@ func TestFindFailsOnClosedConnection(t *testing.T) {
 	if err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("find on a closed connection error = %v, want a connection error, not ErrNotFound", err)
 	}
+}
+
+// pastEdge returns a rectangle one pixel wide that sticks out past the
+// window's right edge, shifted down by row so every one is distinct.
+func pastEdge(row int) image.Rectangle {
+	return image.Rect(gameWidth-1, row, gameWidth+1, row+1)
+}
+
+func TestRectsSeveralFailedReadsGiveOneErrorNamingCountAndFirstRead(t *testing.T) {
+	server := startServer(t, screenWidth, screenHeight, screenDepth)
+	server.gameWindow(t, gameWidth, gameHeight)
+	window := openGame(t)
+
+	rects := []image.Rectangle{
+		image.Rect(0, 0, gameWidth, 1),
+		pastEdge(1), // first failed read
+		image.Rect(0, 2, gameWidth, 3),
+		pastEdge(3),
+		pastEdge(4),
+		image.Rect(0, 5, gameWidth, 6),
+		pastEdge(6),
+		image.Rect(0, 7, gameWidth, 8),
+	}
+	lines, err := window.Rects(rects)
+	if err == nil {
+		t.Fatalf("Rects = %v, nil; want an error", lines)
+	}
+	message := err.Error()
+	for _, want := range []string{"read 4 of 8 lines of the game window", "first " + pastEdge(1).String()} {
+		if !strings.Contains(message, want) {
+			t.Errorf("error %q does not contain %q", message, want)
+		}
+	}
+	for _, other := range []image.Rectangle{pastEdge(3), pastEdge(4), pastEdge(6)} {
+		if strings.Contains(message, other.String()) {
+			t.Errorf("error %q names a later failed read %v", message, other)
+		}
+	}
+	if strings.Count(message, "BadMatch") > 1 || strings.Contains(message, "\n") {
+		t.Errorf("error %q is not one short message", message)
+	}
+	if len(message) > 200 {
+		t.Errorf("error is %d characters, want at most 200: %q", len(message), message)
+	}
+}
+
+func TestRectsFirstFailedReadsErrorStaysReachableWithErrorsAs(t *testing.T) {
+	server := startServer(t, screenWidth, screenHeight, screenDepth)
+	server.gameWindow(t, gameWidth, gameHeight)
+	window := openGame(t)
+
+	_, err := window.Rects([]image.Rectangle{pastEdge(0), pastEdge(1)})
+	var matchErr xproto.MatchError
+	if !errors.As(err, &matchErr) {
+		t.Fatalf("errors.As(%v, xproto.MatchError) = false, want true", err)
+	}
+}
+
+func TestRectsSingleFailedReadStillNamesItAndCountsOne(t *testing.T) {
+	server := startServer(t, screenWidth, screenHeight, screenDepth)
+	server.gameWindow(t, gameWidth, gameHeight)
+	window := openGame(t)
+
+	_, err := window.Rects([]image.Rectangle{
+		image.Rect(0, 0, gameWidth, 1),
+		pastEdge(1),
+		image.Rect(0, 2, gameWidth, 3),
+	})
+	if err == nil {
+		t.Fatal("Rects = nil error, want one")
+	}
+	for _, want := range []string{"read 1 of 3 lines of the game window", "first " + pastEdge(1).String()} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+}
+
+func TestRectsStayUsableAfterSeveralFailedReads(t *testing.T) {
+	server := startServer(t, screenWidth, screenHeight, screenDepth)
+	server.gameWindow(t, gameWidth, gameHeight)
+	window := openGame(t)
+
+	if _, err := window.Rects([]image.Rectangle{pastEdge(0), pastEdge(1), pastEdge(2)}); err == nil {
+		t.Fatal("Rects past the edge = nil error, want one")
+	}
+	good := []image.Rectangle{image.Rect(0, 1, gameWidth, 2)}
+	lines, err := window.Rects(good)
+	if err != nil {
+		t.Fatalf("Rects after failed reads: %v", err)
+	}
+	wantPattern(t, good, lines)
 }

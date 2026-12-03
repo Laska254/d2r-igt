@@ -207,7 +207,9 @@ func (window *x11Window) Size() (width, height int) {
 
 // Rects sends every GetImage request before reading any reply, so a batch
 // costs one round trip to the X server. It reads every reply, even after an
-// error, so the connection stays usable.
+// error, so the connection stays usable. On failure it returns one error
+// naming how many reads failed and the first failed rectangle, wrapping that
+// read's error.
 func (window *x11Window) Rects(rects []image.Rectangle) ([][]uint8, error) {
 	cookies := make([]xproto.GetImageCookie, len(rects))
 	for index, rect := range rects {
@@ -215,17 +217,20 @@ func (window *x11Window) Rects(rects []image.Rectangle) ([][]uint8, error) {
 			int16(rect.Min.X), int16(rect.Min.Y), uint16(rect.Dx()), uint16(rect.Dy()), ^uint32(0))
 	}
 	lines := make([][]uint8, len(rects))
-	var errs []error
+	failed, first, firstRect := 0, error(nil), image.Rectangle{}
 	for index, cookie := range cookies {
 		reply, err := cookie.Reply()
 		if err != nil {
-			errs = append(errs, fmt.Errorf("read %v of the game window: %w", rects[index], err))
+			if failed == 0 {
+				first, firstRect = err, rects[index]
+			}
+			failed++
 			continue
 		}
 		lines[index] = window.format.red(reply.Data)
 	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
+	if failed > 0 {
+		return nil, fmt.Errorf("read %d of %d lines of the game window, first %v: %w", failed, len(rects), firstRect, first)
 	}
 	return lines, nil
 }
