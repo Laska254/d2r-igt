@@ -57,6 +57,9 @@ type config struct {
 	saves string
 	// autostart is -autostart: a new Offline Character starts a Run.
 	autostart bool
+	// menuPause is -menu-pause: Game Time pauses on the character screen
+	// after save & exit. Off, a Menu is treated as play.
+	menuPause bool
 	// saveEvery is the time between two listings of a Save Folder. It is
 	// not a flag: parseFlags sets it to defaultSaveEvery.
 	saveEvery time.Duration

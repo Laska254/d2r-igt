@@ -39,7 +39,9 @@ func TestWatchPausesGameTimeInAMenu(t *testing.T) {
 	}
 	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
 	window := newFakeWindow(playing, menu, menu, loading, loading, playing, menu, playing)
-	run := startWatch(t, testConfig(), &fakeOpener{results: []openResult{{window: window}}})
+	cfg := testConfig()
+	cfg.menuPause = true
+	run := startWatch(t, cfg, &fakeOpener{results: []openResult{{window: window}}})
 
 	run.waitDone(window)
 	run.stop()
@@ -56,5 +58,39 @@ func TestWatchPausesGameTimeInAMenu(t *testing.T) {
 		if got := run.log.count(line); got != want {
 			t.Errorf("%d lines %q, want %d; log:\n%s", got, line, want, run.log.String())
 		}
+	}
+}
+
+// Without -menu-pause a Menu is play, as before the Menu pause existed: Game
+// Time is never paused and the log has no Menu line. A Loading Screen still
+// pauses.
+func TestWatchTreatsAMenuAsPlayWithoutMenuPause(t *testing.T) {
+	shots := loadFrames(t)
+	picture, err := loadScreenshot(menuShot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
+	window := newFakeWindow(playing, menu, menu, playing)
+	cfg := testConfig()
+	cfg.menuPause = false
+	run := startWatch(t, cfg, &fakeOpener{results: []openResult{{window: window}}})
+
+	run.waitDone(window)
+	run.stop()
+
+	if got := run.sink.calls(); len(got) != 0 {
+		t.Errorf("Sink told %v, want nothing; log:\n%s", got, run.log.String())
+	}
+	if got := run.log.count("Menu"); got != 0 {
+		t.Errorf("%d log lines with Menu, want 0; log:\n%s", got, run.log.String())
+	}
+
+	window = newFakeWindow(menu, loading, loading, menu)
+	run = startWatch(t, cfg, &fakeOpener{results: []openResult{{window: window}}})
+	run.waitDone(window)
+	run.stop()
+	if got, want := run.sink.calls(), []bool{true, false}; !slices.Equal(got, want) {
+		t.Errorf("Sink told %v around a Loading Screen, want %v; log:\n%s", got, want, run.log.String())
 	}
 }
