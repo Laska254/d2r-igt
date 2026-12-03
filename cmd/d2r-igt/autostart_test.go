@@ -229,8 +229,8 @@ func TestAutoStartEndToEndWithLiveSplitOne(t *testing.T) {
 	// The creation Loading Screen is ignored during the hold; the gameplay
 	// after it resumes Game Time.
 	time.Sleep(tracker.StartHold)
-	track.Observe(time.Now(), true)
-	track.Observe(time.Now(), false)
+	track.Observe(time.Now(), tracker.LoadingScreen)
+	track.Observe(time.Now(), tracker.Playing)
 	if got := read(); !strings.Contains(got, "resumeGameTime") {
 		t.Errorf("message = %s, want resumeGameTime", got)
 	}

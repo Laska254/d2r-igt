@@ -124,7 +124,7 @@ func TestLoadingMatchesDiabloRunOnEveryScreenshot(t *testing.T) {
 	for _, screenshot := range screenshots {
 		t.Run(screenshot.file, func(t *testing.T) {
 			frame := logicalFrame(t, screenshot.file)
-			if got := Loading(frame); got != screenshot.loading {
+			if got := isLoading(frame); got != screenshot.loading {
 				t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 			}
 		})
@@ -142,7 +142,7 @@ func TestLoadingReadsOnlyAFewLines(t *testing.T) {
 	for _, screenshot := range screenshots {
 		t.Run(screenshot.file, func(t *testing.T) {
 			frame := logicalFrame(t, screenshot.file)
-			if got := Loading(frame); got != screenshot.loading {
+			if got := isLoading(frame); got != screenshot.loading {
 				t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 			}
 			if len(frame.columns) > maxColumns {
@@ -165,7 +165,7 @@ func TestLoadingSkipsALightTitleBar(t *testing.T) {
 			frame := newPixelFrame(t, game.Width, game.Height+titleBar)
 			frame.fill(0, 0, frame.Width, titleBar, 230)
 			copy(frame.Pix[titleBar*frame.Width:], game.Pix)
-			if !Loading(frame) {
+			if !isLoading(frame) {
 				t.Error("Loading = false under a light title bar, want true")
 			}
 		})
@@ -199,7 +199,7 @@ func TestLoadingMeasuresTheDarkMargins(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := newPixelFrame(t, width, height)
 			frame.fill(tc.left, tc.top, tc.right, tc.bottom, 255)
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -221,7 +221,7 @@ func TestLoadingTreatsRedAbove20AsBright(t *testing.T) {
 			frame := newPixelFrame(t, 160, 90)
 			frame.fill(0, 0, 160, 90, tc.background)
 			frame.fill(47, 27, 114, 63, 255)
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -253,7 +253,7 @@ func TestLoadingIsFalseWithoutALoadingScreen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := newPixelFrame(t, tc.width, tc.height)
 			frame.fill(0, 0, tc.width, tc.height, tc.red)
-			if Loading(frame) {
+			if isLoading(frame) {
 				t.Error("Loading = true, want false")
 			}
 			if tc.readsNoLine && (len(frame.columns) > 0 || len(frame.rows) > 0) {
@@ -344,7 +344,7 @@ func BenchmarkLoading(b *testing.B) {
 	frame := logicalFrame(b, "2560x1440-4-tick-screen-space-door.png")
 	b.ResetTimer()
 	for range b.N {
-		Loading(frame)
+		isLoading(frame)
 	}
 }
 
@@ -358,7 +358,7 @@ func TestLoadingTakesABrightMiddleColumnDeeperThan20PercentAsScenery(t *testing.
 	frame := newPixelFrame(t, width, height)
 	frame.fill(144, 74, 153, 82, 255)
 	frame.fill(78, 0, 82, height*40/100, 255)
-	if !Loading(frame) {
+	if !isLoading(frame) {
 		t.Error("Loading = false with a bright middle column 40% deep, want true (no title bar)")
 	}
 }
@@ -382,7 +382,7 @@ func TestLoadingSkipsATitleBarUpToTwentyPercent(t *testing.T) {
 			frame := newPixelFrame(t, width, height)
 			frame.fill(0, 0, width, tc.titleBar, 230)
 			frame.fill(53, tc.titleBar+tc.boxTop, 106, tc.titleBar+tc.boxBottom, 255)
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -448,7 +448,7 @@ func TestLoadingNeedsAtLeastThreeCentreColumnsAndRows(t *testing.T) {
 					frame.fill(5, line, 6, line+1, 255)
 				}
 			}
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -462,7 +462,7 @@ func TestLoadingIsFalseWhenOnlyOneColumnAndOneRowFitTheBox(t *testing.T) {
 	frame := newPixelFrame(t, 160, 90)
 	frame.fill(80, 27, 81, 63, 255)  // one column, the box's height
 	frame.fill(47, 45, 114, 46, 255) // one row, the box's width
-	if Loading(frame) {
+	if isLoading(frame) {
 		t.Error("Loading = true for one fitting column and one fitting row, want false")
 	}
 }
@@ -514,7 +514,7 @@ func TestLoadingNeedsTheCentreBoxMarginsToAgree(t *testing.T) {
 			t.Run(fmt.Sprintf("%s spread %d", tc.name, spread.pixels), func(t *testing.T) {
 				frame := newPixelFrame(t, 160, 90)
 				tc.build(frame, spread.pixels)
-				if got := Loading(frame); got != spread.loading {
+				if got := isLoading(frame); got != spread.loading {
 					t.Errorf("Loading = %v, want %v", got, spread.loading)
 				}
 			})
@@ -536,7 +536,7 @@ func TestSampledCheckFetchesTheFiveCentreColumnsAndRowsInTwoBatches(t *testing.T
 				}
 				return 0
 			}}
-			if !Loading(NewSampledFrame(source, step)) {
+			if !isLoading(NewSampledFrame(source, step)) {
 				t.Error("Loading = false, want true")
 			}
 			checkCheckBatches(t, source)

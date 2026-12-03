@@ -54,15 +54,15 @@ func TestObserveForwardsOnlyChanges(t *testing.T) {
 	sink := &fakeSink{}
 	tracker := New(quietLog(), true, sink)
 
-	tracker.Observe(start, false)
+	tracker.Observe(start, Playing)
 	sink.expect(t, "playing at start")
-	tracker.Observe(start.Add(time.Second), true)
+	tracker.Observe(start.Add(time.Second), LoadingScreen)
 	sink.expect(t, "Loading Screen appears", "pause")
-	tracker.Observe(start.Add(2*time.Second), true)
+	tracker.Observe(start.Add(2*time.Second), LoadingScreen)
 	sink.expect(t, "Loading Screen still shown")
-	tracker.Observe(start.Add(3*time.Second), false)
+	tracker.Observe(start.Add(3*time.Second), Playing)
 	sink.expect(t, "Loading Screen ends", "resume")
-	tracker.Observe(start.Add(4*time.Second), false)
+	tracker.Observe(start.Add(4*time.Second), Playing)
 	sink.expect(t, "still playing")
 }
 
@@ -70,8 +70,8 @@ func TestObserveForwardsToEverySink(t *testing.T) {
 	first, second := &fakeSink{}, &fakeSink{}
 	tracker := New(quietLog(), true, first, second)
 
-	tracker.Observe(start, true)
-	tracker.Observe(start.Add(time.Second), false)
+	tracker.Observe(start, LoadingScreen)
+	tracker.Observe(start.Add(time.Second), Playing)
 	tracker.StartRun(start.Add(2*time.Second), "Hero")
 
 	want := []string{"pause", "resume", "start paused"}
@@ -91,9 +91,9 @@ func TestStartRunStartsPausedInGameTimeMode(t *testing.T) {
 
 	// Game Time is already paused: the creation Loading Screen sends nothing,
 	// the gameplay after it resumes Game Time.
-	tracker.Observe(start.Add(StartHold), true)
+	tracker.Observe(start.Add(StartHold), LoadingScreen)
 	sink.expect(t, "creation Loading Screen")
-	tracker.Observe(start.Add(2*StartHold), false)
+	tracker.Observe(start.Add(2*StartHold), Playing)
 	sink.expect(t, "gameplay", "resume")
 }
 
@@ -103,7 +103,7 @@ func TestStartRunResumesWithoutLoadingScreen(t *testing.T) {
 
 	tracker.StartRun(start, "Hero")
 	sink.expect(t, "new Offline Character", "start paused")
-	tracker.Observe(start.Add(StartHold), false)
+	tracker.Observe(start.Add(StartHold), Playing)
 	sink.expect(t, "first Check after the hold", "resume")
 }
 
@@ -126,7 +126,7 @@ func TestStartRunHoldsChecksFor500Milliseconds(t *testing.T) {
 
 			tracker.StartRun(start, "Hero")
 			sink.expect(t, "new Offline Character", "start paused")
-			tracker.Observe(start.Add(test.after), false)
+			tracker.Observe(start.Add(test.after), Playing)
 			if test.resumed {
 				sink.expect(t, "playing Check", "resume")
 			} else {
@@ -141,16 +141,16 @@ func TestStartRunDuringRunEndsItAndHoldsAgain(t *testing.T) {
 	tracker := New(quietLog(), true, sink)
 
 	tracker.StartRun(start, "Hero")
-	tracker.Observe(start.Add(StartHold), false)
+	tracker.Observe(start.Add(StartHold), Playing)
 	sink.expect(t, "first Run", "start paused", "resume")
 
 	// A mule created mid-Run ends that Run and starts a new one, paused.
 	mule := start.Add(time.Minute)
 	tracker.StartRun(mule, "Mule")
 	sink.expect(t, "second Offline Character", "start paused")
-	tracker.Observe(mule.Add(StartHold/2), false)
+	tracker.Observe(mule.Add(StartHold/2), Playing)
 	sink.expect(t, "Check during the new hold")
-	tracker.Observe(mule.Add(StartHold), false)
+	tracker.Observe(mule.Add(StartHold), Playing)
 	sink.expect(t, "Check after the new hold", "resume")
 }
 
@@ -164,9 +164,9 @@ func TestStartRunRestartsTheHold(t *testing.T) {
 	sink.expect(t, "two Offline Characters", "start paused", "start paused")
 
 	// The first hold is over, the second is not.
-	tracker.Observe(start.Add(StartHold), false)
+	tracker.Observe(start.Add(StartHold), Playing)
 	sink.expect(t, "Check inside the second hold")
-	tracker.Observe(second.Add(StartHold), false)
+	tracker.Observe(second.Add(StartHold), Playing)
 	sink.expect(t, "Check after the second hold", "resume")
 }
 
@@ -174,13 +174,13 @@ func TestStartRunWhileLoadingStaysPaused(t *testing.T) {
 	sink := &fakeSink{}
 	tracker := New(quietLog(), true, sink)
 
-	tracker.Observe(start, true)
+	tracker.Observe(start, LoadingScreen)
 	sink.expect(t, "Loading Screen", "pause")
 	tracker.StartRun(start.Add(time.Second), "Hero")
 	sink.expect(t, "new Offline Character", "start paused")
-	tracker.Observe(start.Add(time.Second+StartHold), true)
+	tracker.Observe(start.Add(time.Second+StartHold), LoadingScreen)
 	sink.expect(t, "creation Loading Screen")
-	tracker.Observe(start.Add(time.Second+2*StartHold), false)
+	tracker.Observe(start.Add(time.Second+2*StartHold), Playing)
 	sink.expect(t, "gameplay", "resume")
 }
 
@@ -188,13 +188,13 @@ func TestRealTimeModeNeverPausesGameTime(t *testing.T) {
 	sink := &fakeSink{}
 	tracker := New(quietLog(), false, sink)
 
-	tracker.Observe(start, true)
+	tracker.Observe(start, LoadingScreen)
 	sink.expect(t, "Loading Screen before a Run")
 	tracker.StartRun(start.Add(time.Second), "Hero")
 	sink.expect(t, "new Offline Character", "start")
-	tracker.Observe(start.Add(time.Second+StartHold), true)
-	tracker.Observe(start.Add(time.Second+2*StartHold), false)
-	tracker.Observe(start.Add(time.Second+3*StartHold), true)
+	tracker.Observe(start.Add(time.Second+StartHold), LoadingScreen)
+	tracker.Observe(start.Add(time.Second+2*StartHold), Playing)
+	tracker.Observe(start.Add(time.Second+3*StartHold), LoadingScreen)
 	sink.expect(t, "Checks during the Run")
 }
 
@@ -219,45 +219,45 @@ func TestStateSurvivesGameWindowReopen(t *testing.T) {
 		before func(tracker *Tracker) []string
 		// reopened is the first Check after the Game Window reopens, a
 		// minute later.
-		reopened bool
+		reopened Screen
 		want     []string
 	}{
 		{
 			name: "closed on a Loading Screen, reopens playing",
 			before: func(tracker *Tracker) []string {
-				tracker.Observe(start, true)
+				tracker.Observe(start, LoadingScreen)
 				return []string{"pause"}
 			},
-			reopened: false,
+			reopened: Playing,
 			want:     []string{"resume"},
 		},
 		{
 			name: "closed on a Loading Screen, reopens on one",
 			before: func(tracker *Tracker) []string {
-				tracker.Observe(start, true)
+				tracker.Observe(start, LoadingScreen)
 				return []string{"pause"}
 			},
-			reopened: true,
+			reopened: LoadingScreen,
 			want:     nil,
 		},
 		{
 			name: "closed playing, reopens on a Loading Screen",
 			before: func(tracker *Tracker) []string {
-				tracker.Observe(start, true)
-				tracker.Observe(start.Add(time.Second), false)
+				tracker.Observe(start, LoadingScreen)
+				tracker.Observe(start.Add(time.Second), Playing)
 				return []string{"pause", "resume"}
 			},
-			reopened: true,
+			reopened: LoadingScreen,
 			want:     []string{"pause"},
 		},
 		{
 			name: "closed playing, reopens playing",
 			before: func(tracker *Tracker) []string {
-				tracker.Observe(start, true)
-				tracker.Observe(start.Add(time.Second), false)
+				tracker.Observe(start, LoadingScreen)
+				tracker.Observe(start.Add(time.Second), Playing)
 				return []string{"pause", "resume"}
 			},
-			reopened: false,
+			reopened: Playing,
 			want:     nil,
 		},
 		{
@@ -266,7 +266,7 @@ func TestStateSurvivesGameWindowReopen(t *testing.T) {
 				tracker.StartRun(start, "Hero")
 				return []string{"start paused"}
 			},
-			reopened: false,
+			reopened: Playing,
 			want:     []string{"resume"},
 		},
 	}

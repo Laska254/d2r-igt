@@ -20,6 +20,18 @@ type Sink interface {
 // hold, a Check made before it appears would resume Game Time too early.
 const StartHold = 500 * time.Millisecond
 
+// Screen is what a Check saw in the Game Window.
+type Screen int
+
+const (
+	// Playing is neither a Loading Screen nor a Menu: Game Time runs.
+	Playing Screen = iota
+	// LoadingScreen pauses Game Time.
+	LoadingScreen
+	// Menu pauses Game Time: the character screen, where save & exit leads.
+	Menu
+)
+
 // Tracker turns Checks and new Offline Characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so its state survives
 // the Game Window closing and reopening. A Tracker is safe for
@@ -30,8 +42,10 @@ type Tracker struct {
 	log          *slog.Logger
 	gameTimeMode bool
 	sinks        []Sink
-	// loading is what the Sinks were last told: whether Game Time is paused.
-	loading bool
+	// paused is what the Sinks were last told: whether Game Time is paused.
+	paused bool
+	// last is the screen of the last counted Check, to name the end of a pause.
+	last Screen
 	// holdUntil is when Checks count again after a Run starts.
 	holdUntil time.Time
 }
@@ -43,23 +57,39 @@ func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
 	return &Tracker{log: log, gameTimeMode: gameTimeMode, sinks: sinks}
 }
 
-// Observe records a Check made at now and tells the Sinks when it changes
-// whether a Loading Screen is shown.
-func (tracker *Tracker) Observe(now time.Time, loading bool) {
+// Observe records a Check made at now that saw screen and tells the Sinks
+// when it changes whether Game Time is paused: it is on a Loading Screen or
+// a Menu, and resumes on play. Going from a Menu to a Loading Screen sends
+// nothing.
+func (tracker *Tracker) Observe(now time.Time, screen Screen) {
+	paused := screen != Playing
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
-	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) || loading == tracker.loading {
+	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) {
 		return
 	}
-	tracker.loading = loading
-	if loading {
-		tracker.log.Info("Loading Screen: Game Time paused")
+	before := tracker.last
+	tracker.last = screen
+	if paused == tracker.paused {
+		return
+	}
+	tracker.paused = paused
+	if paused {
+		tracker.log.Info(screenName(screen) + ": Game Time paused")
 	} else {
-		tracker.log.Info("Loading Screen ended: Game Time resumed")
+		tracker.log.Info(screenName(before) + " ended: Game Time resumed")
 	}
 	for _, sink := range tracker.sinks {
-		sink.SetLoading(loading)
+		sink.SetLoading(paused)
 	}
+}
+
+// screenName is how the log calls the screen that paused or ended a pause.
+func screenName(screen Screen) string {
+	if screen == Menu {
+		return "Menu"
+	}
+	return "Loading Screen"
 }
 
 // StartRun starts a new Run on every Sink for an Offline Character created
@@ -73,7 +103,7 @@ func (tracker *Tracker) StartRun(now time.Time, character string) {
 		sink.StartRun(tracker.gameTimeMode)
 	}
 	if tracker.gameTimeMode {
-		tracker.loading = true
+		tracker.paused = true
 		tracker.holdUntil = now.Add(StartHold)
 	}
 }

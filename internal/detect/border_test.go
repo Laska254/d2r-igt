@@ -14,7 +14,7 @@ func TestLoadingTakesNoBorderFromAnAllLightMiddleRow(t *testing.T) {
 	if area.left != 0 || area.right != 0 {
 		t.Errorf("left, right = %d, %d, want 0, 0", area.left, area.right)
 	}
-	if Loading(frame) {
+	if isLoading(frame) {
 		t.Error("Loading = true on a 1x90 frame, want false")
 	}
 }

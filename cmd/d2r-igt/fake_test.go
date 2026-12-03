@@ -64,8 +64,8 @@ func loadScreenshot(file string, loading bool) (screenshot, error) {
 		}
 	}
 	window := newFakeWindow(step{shot: shot})
-	if got := detect.Loading(detect.NewSampledFrame(window, 2)); got != loading {
-		return screenshot{}, fmt.Errorf("test data: detect.Loading(%s) = %v, want %v", file, got, loading)
+	if got := detect.Classify(detect.NewSampledFrame(window, 2)) == detect.LoadingScreen; got != loading {
+		return screenshot{}, fmt.Errorf("test data: detect.Classify(%s) == detect.LoadingScreen = %v, want %v", file, got, loading)
 	}
 	return shot, nil
 }

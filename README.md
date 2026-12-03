@@ -2,8 +2,10 @@
 
 Load Removal and Auto Start for Diablo II: Resurrected speedruns. `d2r-igt`
 watches the Game Window, pauses Game Time during every Loading Screen, and
-starts a new Run when you create an Offline Character. It works with every
-LiveSplit Timer: LiveSplit, LiveSplit One, and the LiveSplit One plugin in OBS.
+starts a new Run when you create an Offline Character. Optionally
+(`-menu-pause`, off by default) it also pauses Game Time on the character
+screen after save & exit. It works with every LiveSplit Timer: LiveSplit,
+LiveSplit One, and the LiveSplit One plugin in OBS.
 
 **Status:** early development; nothing works yet.
 

@@ -57,6 +57,9 @@ type config struct {
 	saves string
 	// autostart is -autostart: a new Offline Character starts a Run.
 	autostart bool
+	// menuPause is -menu-pause: Game Time pauses on the character screen
+	// after save & exit. Off, a Menu is treated as play.
+	menuPause bool
 	// saveEvery is the time between two listings of a Save Folder. It is
 	// not a flag: parseFlags sets it to defaultSaveEvery.
 	saveEvery time.Duration
@@ -89,6 +92,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&cfg.state, "state", timer.DefaultStatePath(), "state file for the Auto Splitter of the OBS plugin (empty = off)")
 	fs.StringVar(&cfg.livesplit, "livesplit", "localhost:16834", "address of LiveSplit's TCP server (Control > Start TCP Server; empty = off)")
 	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
+	fs.BoolVar(&cfg.menuPause, "menu-pause", false, "pause Game Time on the character screen after save & exit")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err

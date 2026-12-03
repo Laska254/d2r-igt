@@ -21,7 +21,7 @@ func TestStartRunAndObserveMayRunConcurrently(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 200; i++ {
-			tracker.Observe(start.Add(StartHold*2), i%2 == 0)
+			tracker.Observe(start.Add(StartHold*2), Screen(i%2))
 		}
 	}()
 	wg.Wait()

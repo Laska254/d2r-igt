@@ -138,7 +138,11 @@ func (loop *checkLoop) check(window capture.Window) bool {
 		loop.stale, loop.refreshed = false, start
 	}
 	frame := detect.NewSampledFrame(window, loop.cfg.step)
-	loading := detect.Loading(frame)
+	screen := screenOf(detect.Classify(frame))
+	if screen == tracker.Menu && !loop.cfg.menuPause {
+		// The Menu pause is opt-in: off, the character screen is play.
+		screen = tracker.Playing
+	}
 	if err := frame.Err(); err != nil {
 		loop.stale = true
 		loop.failed++
@@ -152,7 +156,7 @@ func (loop *checkLoop) check(window capture.Window) bool {
 			loop.log.Info("Checks work again", "failed", loop.failed)
 			loop.failed = 0
 		}
-		loop.track.Observe(start, loading)
+		loop.track.Observe(start, screen)
 	}
 	loop.stats.add(loop.log, start)
 	return true
@@ -192,4 +196,15 @@ func sleepUntil(ctx context.Context, deadline time.Time) bool {
 	case <-timer.C:
 		return ctx.Err() == nil
 	}
+}
+
+// screenOf maps what detect saw to what the Tracker takes.
+func screenOf(screen detect.Screen) tracker.Screen {
+	switch screen {
+	case detect.LoadingScreen:
+		return tracker.LoadingScreen
+	case detect.Menu:
+		return tracker.Menu
+	}
+	return tracker.Playing
 }

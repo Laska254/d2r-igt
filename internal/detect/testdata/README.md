@@ -41,3 +41,27 @@ full text is in the d2r-lrt-windows section of [LICENSE](../../../LICENSE).
 Their other test images are left out: the 1920x1080 ones are resizes of the
 3840x2160 ones, the 1920x1200 and 2048x1536 ones are letterboxed by hand, and
 the 1280x720 and `2560x1440-4-tick-*` ones are already above.
+
+## Menu captures
+
+The user's own captures of D2R 3.4.95032 at 1920x1080, current graphics.
+
+| File | Shows | Graphics |
+|---|---|---|
+| `1920x1080-menu-empty.png` | Menu: character screen, empty Offline list | current |
+| `1920x1080-menu-select.png` | Menu: character screen with a character selected (what a Run sees after save & exit) | current |
+
+## Windowed captures
+
+The user's own captures of D2R 3.4.95032 in Windowed mode under
+Proton-CachyOS, current graphics, via the menutrap helper: the whole X11
+window, the game inside Wine's own border and title bar. Each town capture was
+once called a Menu by Classify while the player walked in town; the two
+character screens are Menus.
+
+| File | Shows | Graphics |
+|---|---|---|
+| `1292x758-windowed-town-1.png` to `-4.png` | playing: town, Windowed 1280x720 inside the Wine frame | current |
+| `1612x938-windowed-town-1.png` to `-3.png` | playing: town, Windowed 1600x900 inside the Wine frame | current |
+| `1292x758-windowed-menu.png` | Menu: character screen, Windowed 1280x720 inside the Wine frame; source: the user's capture via menushot, D2R 3.4.95032 under Proton-CachyOS | current |
+| `1612x938-windowed-menu.png` | Menu: character screen, Windowed 1600x900 inside the Wine frame; source: the user's capture via menushot, D2R 3.4.95032 under Proton-CachyOS | current |
