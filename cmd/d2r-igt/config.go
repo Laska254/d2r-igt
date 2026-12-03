@@ -25,6 +25,9 @@ const defaultOpenRetry = 3 * time.Second
 // trips, so the size read is not part of every Check).
 const defaultRefreshEvery = time.Second
 
+// defaultSaveEvery is how often a Save Folder is listed for new characters.
+const defaultSaveEvery = time.Second
+
 // config is what the flags set.
 type config struct {
 	// version is -version: print the version and exit.
@@ -52,6 +55,11 @@ type config struct {
 	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
 	// means look for them. It stays a string so config remains comparable.
 	saves string
+	// autostart is -autostart: a new Offline Character starts a Run.
+	autostart bool
+	// saveEvery is the time between two listings of a Save Folder. It is
+	// not a flag: parseFlags sets it to defaultSaveEvery.
+	saveEvery time.Duration
 	// openRetry is the time between attempts to open the Game Window. It is
 	// not a flag: parseFlags sets it to defaultOpenRetry.
 	openRetry time.Duration
@@ -67,7 +75,7 @@ type config struct {
 // of range (-interval or -step below 1, -stats below 0) or any argument that
 // is not a flag.
 func parseFlags(args []string, stderr io.Writer) (config, error) {
-	cfg := config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery}
+	cfg := config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery, saveEvery: defaultSaveEvery}
 	fs := flag.NewFlagSet("d2r-igt", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&cfg.version, "version", false, "print the version and exit")
@@ -80,6 +88,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&cfg.lso, "lso", "127.0.0.1:16840", "address LiveSplit One connects to with \"Connect to Server\" (empty = off)")
 	fs.StringVar(&cfg.state, "state", timer.DefaultStatePath(), "state file for the Auto Splitter of the OBS plugin (empty = off)")
 	fs.StringVar(&cfg.livesplit, "livesplit", "localhost:16834", "address of LiveSplit's TCP server (Control > Start TCP Server; empty = off)")
+	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err

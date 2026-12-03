@@ -17,6 +17,7 @@ func TestRunExitsCleanlyOnSignal(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
 			t.Setenv("DISPLAY", ":65000")
+			t.Setenv("HOME", t.TempDir())
 			// The test catches the signal too, so a run that does not
 			// catch it cannot kill the test binary.
 			caught := make(chan os.Signal, 1)

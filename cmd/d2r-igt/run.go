@@ -10,9 +10,12 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/Laska254/d2r-igt/internal/capture"
+	"github.com/Laska254/d2r-igt/internal/saves"
 	"github.com/Laska254/d2r-igt/internal/timer"
 	"github.com/Laska254/d2r-igt/internal/tracker"
 )
@@ -72,7 +75,12 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	if ls := startLiveSplit(ctx, log, cfg.livesplit); ls != nil {
 		sinks = append(sinks, ls)
 	}
-	if err := watch(ctx, log, cfg, open, tracker.New(log, true, sinks...)); err != nil {
+	track := tracker.New(log, true, sinks...)
+	waitAutoStart := startAutoStart(ctx, log, cfg, homeDir(log), track)
+	// Stop the Watchers and wait for them before the log closes.
+	defer waitAutoStart()
+	defer stop()
+	if err := watch(ctx, log, cfg, open, track); err != nil {
 		log.Error("cannot watch the Game Window", "err", err)
 		return 1
 	}
@@ -142,4 +150,43 @@ func startStateFile(ctx context.Context, log *slog.Logger, path string) (sf *tim
 		}
 	}()
 	return sf, func() { <-done }
+}
+
+// startAutoStart starts one saves.Watcher per Save Folder (cfg.saveDirs(home)),
+// each polling every cfg.saveEvery until ctx is done. Every new Offline
+// Character calls track.StartRun with the current time and its name. It does
+// nothing when cfg.autostart is false or there is no Save Folder; with none,
+// it says so in the log. The function it returns waits until every Watcher has
+// returned, which they do once ctx is done.
+func startAutoStart(ctx context.Context, log *slog.Logger, cfg config, home string, track *tracker.Tracker) (wait func()) {
+	var wg sync.WaitGroup
+	wait = wg.Wait
+	if !cfg.autostart {
+		return wait
+	}
+	dirs := cfg.saveDirs(home)
+	if len(dirs) == 0 {
+		log.Warn("no Save Folder found: Auto Start is off; set one with -saves")
+		return wait
+	}
+	for _, dir := range dirs {
+		w := &saves.Watcher{Dir: dir, Interval: cfg.saveEvery, Log: log}
+		log.Info("watching the Save Folder for new Offline Characters", "dir", dir)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w.Run(ctx, func(name string) { track.StartRun(time.Now(), name) })
+		}()
+	}
+	return wait
+}
+
+// homeDir returns the user's home folder, or "" (with a warning) when it is
+// unknown, so Save Folders are then only found through -saves.
+func homeDir(log *slog.Logger) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Warn("cannot find the home folder", "err", err)
+	}
+	return home
 }

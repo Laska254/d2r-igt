@@ -27,6 +27,8 @@ func TestParseFlagsDefaults(t *testing.T) {
 		title:        "Diablo II: Resurrected",
 		lso:          "127.0.0.1:16840",
 		livesplit:    "localhost:16834",
+		autostart:    true,
+		saveEvery:    time.Second,
 		state:        filepath.Join(runtimeDir, "d2r-igt", "state"),
 		openRetry:    3 * time.Second,
 		refreshEvery: time.Second,
@@ -40,6 +42,7 @@ func TestParseFlagsReadsEveryFlag(t *testing.T) {
 	args := []string{
 		"-interval", "100ms", "-step", "3", "-title", "D2R", "-log", "/tmp/d2r-igt.log",
 		"-stats", "10s", "-lso", "0.0.0.0:1234", "-livesplit", "192.168.0.5:16834", "-state", "/tmp/d2r-state", "-v", "-version",
+		"-stats", "10s", "-lso", "0.0.0.0:1234", "-livesplit", "192.168.0.5:16834", "-autostart=false", "-v", "-version",
 	}
 	cfg, err := parseFlags(args, &bytes.Buffer{})
 	if err != nil {
@@ -56,6 +59,7 @@ func TestParseFlagsReadsEveryFlag(t *testing.T) {
 		livesplit:    "192.168.0.5:16834",
 		state:        "/tmp/d2r-state",
 		verbose:      true,
+		saveEvery:    time.Second,
 		openRetry:    3 * time.Second,
 		refreshEvery: time.Second,
 	}
@@ -91,7 +95,7 @@ func TestParseFlagsHelpListsEveryFlag(t *testing.T) {
 	if _, err := parseFlags([]string{"-h"}, &stderr); !errors.Is(err, flag.ErrHelp) {
 		t.Errorf("parseFlags(-h) error = %v, want flag.ErrHelp", err)
 	}
-	for _, name := range []string{"-interval", "-step", "-title", "-log", "-stats", "-lso", "-livesplit", "-v", "-version"} {
+	for _, name := range []string{"-interval", "-step", "-title", "-log", "-stats", "-lso", "-livesplit", "-autostart", "-v", "-version"} {
 		if !strings.Contains(stderr.String(), name) {
 			t.Errorf("usage does not list %s:\n%s", name, stderr.String())
 		}
