@@ -112,14 +112,17 @@ func Loading(frame Frame) bool {
 	}
 	nearLogoColumn, nearLogoRow := area.column(logoNearColumn), area.row(logoNearRow)
 	farLogoColumn, farLogoRow := area.column(logoFarColumn), area.row(logoFarRow)
+	// The lines outside the centre box are placed from the box edges that the
+	// middle column and row show, so they go in the second batch too.
+	around := area.aroundCentreBox(middleColumn, middleRow)
 	if batched {
 		batch.Prefetch(
-			append(columns[:], nearLogoColumn, farLogoColumn),
-			append(rows[:], nearLogoRow, farLogoRow),
+			append(columns[:], nearLogoColumn, farLogoColumn, around.leftColumn, around.rightColumn),
+			append(rows[:], nearLogoRow, farLogoRow, around.topRow, around.bottomRow),
 		)
 	}
 
-	return area.centreBox(columns[:], rows[:]) ||
+	return (area.centreBox(columns[:], rows[:]) && around.dark(frame)) ||
 		area.logo(nearLogoColumn, nearLogoRow) ||
 		area.logo(farLogoColumn, farLogoRow)
 }
@@ -254,6 +257,68 @@ func (area gameArea) centreBox(columns, rows []int) bool {
 	}
 	return len(tops) >= centreMinimumLines && len(lefts) >= centreMinimumLines &&
 		agree(tops) && agree(bottoms) && agree(lefts) && agree(rights)
+}
+
+// outsideDistance is how far from the centre box's edge, in logical pixels,
+// the lines that must be dark lie. Content next to the box starts one or two
+// dark pixels from it (d2r-lrt-windows' patches are 5 pixels thick), so a line
+// 3 pixels out crosses it in both cases, and it stays inside Wine's frame.
+const outsideDistance = 3
+
+// aroundBox holds the four lines just outside the centre box, in the frame's
+// coordinates: the rows above and below it, the columns left and right of
+// it, and the box's extent along them.
+type aroundBox struct {
+	topRow, bottomRow, leftColumn, rightColumn int
+	left, right, top, bottom                   int
+}
+
+// aroundCentreBox places the lines outside the centre box from the box edges
+// that the middle column and the middle row show. The box is centred in the
+// game area, so an edge that has no opposite one as far from the game area's
+// edge is not the box's (the animated door leaves dark notches in the middle
+// lines, and lit content next to the box moves one edge): both edges of the
+// pair are replaced by the expected ones.
+func (area gameArea) aroundCentreBox(middleColumn, middleRow int) aroundBox {
+	found := area.measure(middleColumn, middleRow)
+	innerHeight, innerWidth := area.innerHeight(), area.innerWidth()
+	height := float64(innerHeight)
+	topMargin, bottomMargin := float64(found.top)/height, float64(found.bottom)/height
+	if !near(topMargin, centreMargin, centreMarginTolerance) ||
+		!near(bottomMargin, centreMargin, centreMarginTolerance) ||
+		!agree([]float64{topMargin, bottomMargin}) {
+		found.top = int(centreMargin * height)
+		found.bottom = found.top
+	}
+	boxRatio := float64(innerWidth-found.left-found.right) / height
+	if !(near(boxRatio, currentBoxRatio, boxRatioTolerance) || near(boxRatio, legacyBoxRatio, boxRatioTolerance)) ||
+		!agree([]float64{float64(found.left) / height, float64(found.right) / height}) {
+		found.left = (innerWidth - int(currentBoxRatio*height)) / 2
+		found.right = found.left
+	}
+	box := aroundBox{
+		top:    area.top + found.top,
+		bottom: area.top + innerHeight - found.bottom,
+		left:   area.left + found.left,
+		right:  area.left + innerWidth - found.right,
+	}
+	box.topRow, box.bottomRow = box.top-outsideDistance, box.bottom+outsideDistance
+	box.leftColumn, box.rightColumn = box.left-outsideDistance, box.right+outsideDistance
+	return box
+}
+
+// dark reports whether the pixels just outside the centre box are dark on
+// every side, along the box's extent: the Loading Screen is black around it.
+func (box aroundBox) dark(frame Frame) bool {
+	return allDark(frame.Row(box.topRow)[box.left:box.right+1]) &&
+		allDark(frame.Row(box.bottomRow)[box.left:box.right+1]) &&
+		allDark(frame.Column(box.leftColumn)[box.top:box.bottom+1]) &&
+		allDark(frame.Column(box.rightColumn)[box.top:box.bottom+1])
+}
+
+// allDark reports whether every value of the line is dark.
+func allDark(line []uint8) bool {
+	return firstBright(line, 0) == len(line)
 }
 
 // agree reports whether the values lie within centreAgreement of each other.

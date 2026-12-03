@@ -133,9 +133,12 @@ func TestLoadingMatchesDiabloRunOnEveryScreenshot(t *testing.T) {
 
 // A Check stays cheap (ADR-0001): Loading reads a handful of lines, never
 // the whole frame, and nothing outside it: the middle column and row, the
-// five centre probes' lines and the two logo probes' lines.
+// five centre probes' lines and the two logo probes' lines (8 columns and 8
+// rows at most), and since #36 the dark lines outside the centre box: at most
+// 4 more columns and 4 more rows, 12 and 12 in all. The sixth-of-the-window
+// pixel budget of checkCheckBatches is unchanged.
 func TestLoadingReadsOnlyAFewLines(t *testing.T) {
-	const maxColumns, maxRows = 8, 8
+	const maxColumns, maxRows = 12, 12
 	for _, screenshot := range screenshots {
 		t.Run(screenshot.file, func(t *testing.T) {
 			frame := logicalFrame(t, screenshot.file)
