@@ -87,7 +87,7 @@ func TestSampledFrameMatchesDiabloRunAtSteps1To3(t *testing.T) {
 				if width, height := frame.Size(); width != wantWidth || height != wantHeight {
 					t.Errorf("Size = %d, %d, want %d, %d", width, height, wantWidth, wantHeight)
 				}
-				if got := Loading(frame); got != screenshot.loading {
+				if got := isLoading(frame); got != screenshot.loading {
 					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 				}
 				if err := frame.Err(); err != nil {
@@ -107,7 +107,7 @@ func TestSampledCheckMakesAtMostTwoBatches(t *testing.T) {
 		for _, step := range []int{1, 2, 3} {
 			t.Run(fmt.Sprintf("%s/step %d", screenshot.file, step), func(t *testing.T) {
 				source := &fakeSource{t: t, width: pixels.Width, height: pixels.Height, red: pixels.At}
-				if got := Loading(NewSampledFrame(source, step)); got != screenshot.loading {
+				if got := isLoading(NewSampledFrame(source, step)); got != screenshot.loading {
 					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 				}
 				checkCheckBatches(t, source)
@@ -422,7 +422,7 @@ func TestSampledFrameSizeIsTheLogicalSizeOfTheSource(t *testing.T) {
 				t.Errorf("source Size called %d times, want once", source.sizeCalls)
 			}
 			if tc.logicalWidth == 0 {
-				if Loading(frame) {
+				if isLoading(frame) {
 					t.Error("Loading = true on an empty window, want false")
 				}
 				if len(source.batches) != 0 || frame.Err() != nil {
@@ -456,7 +456,7 @@ func TestSampledFrameTurnsAFailingSourceIntoErr(t *testing.T) {
 			source := screenshotSource(t, "1280x720-door.png")
 			source.failFrom, source.err, source.mangle = tc.failFrom, errSourceGone, tc.mangle
 			frame := NewSampledFrame(source, 2)
-			Loading(frame)
+			isLoading(frame)
 			err := frame.Err()
 			if err == nil {
 				t.Fatal("Err = nil after a failing source, want an error")
@@ -565,7 +565,7 @@ func TestLoadingPrefetchesTheLinesItReads(t *testing.T) {
 					pixels = wineFramed(pixels)
 				}
 				frame := newPrefetchFrame(downscale(t, pixels))
-				if got := Loading(frame); got != screenshot.loading {
+				if got := isLoading(frame); got != screenshot.loading {
 					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 				}
 				if frame.prefetches < 1 || frame.prefetches > 2 {
@@ -598,7 +598,7 @@ func BenchmarkSampledCheck(b *testing.B) {
 			b.ResetTimer()
 			for range b.N {
 				source.batches = source.batches[:0]
-				Loading(NewSampledFrame(source, step))
+				isLoading(NewSampledFrame(source, step))
 			}
 		})
 	}

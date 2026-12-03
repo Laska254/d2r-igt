@@ -115,7 +115,7 @@ func TestLoadingFindsTheGameAreaInsideAWineFrame(t *testing.T) {
 	for _, screenshot := range screenshots {
 		t.Run(screenshot.file, func(t *testing.T) {
 			frame := downscale(t, wineFramed(loadRed(t, screenshot.file)))
-			if got := Loading(frame); got != screenshot.loading {
+			if got := isLoading(frame); got != screenshot.loading {
 				t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 			}
 		})
@@ -130,7 +130,7 @@ func TestSampledFrameInAWineFrameMatchesDiabloRunAtSteps1To3(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/step %d", screenshot.file, step), func(t *testing.T) {
 				source := &fakeSource{t: t, width: pixels.Width, height: pixels.Height, red: pixels.At}
 				frame := NewSampledFrame(source, step)
-				if got := Loading(frame); got != screenshot.loading {
+				if got := isLoading(frame); got != screenshot.loading {
 					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 				}
 				if err := frame.Err(); err != nil {
@@ -149,7 +149,7 @@ func TestSampledCheckInAWineFrameMakesAtMostTwoBatches(t *testing.T) {
 		for _, step := range []int{1, 2, 3} {
 			t.Run(fmt.Sprintf("%s/step %d", screenshot.file, step), func(t *testing.T) {
 				source := &fakeSource{t: t, width: pixels.Width, height: pixels.Height, red: pixels.At}
-				if got := Loading(NewSampledFrame(source, step)); got != screenshot.loading {
+				if got := isLoading(NewSampledFrame(source, step)); got != screenshot.loading {
 					t.Errorf("Loading = %v, want %v", got, screenshot.loading)
 				}
 				checkCheckBatches(t, source)
@@ -206,7 +206,7 @@ func TestLoadingSkipsALightBorderOfAtMost2Percent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := borderedBox(t, tc.top, tc.left, tc.right, tc.bottom)
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -230,7 +230,7 @@ func TestLoadingTakesNoBorderFromLitSceneryAtAnEdge(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := borderedBox(t, 0, tc.left, tc.right, tc.bottom)
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -245,6 +245,6 @@ func BenchmarkSampledCheckInAWineFrame(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		source.batches = source.batches[:0]
-		Loading(NewSampledFrame(source, 2))
+		isLoading(NewSampledFrame(source, 2))
 	}
 }

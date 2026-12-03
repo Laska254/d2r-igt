@@ -172,12 +172,12 @@ func doorWithGrey(t testing.TB, greys []grey) redFrame {
 // batches and a sixth of the window.
 func checkAtEveryStep(t *testing.T, window redFrame, want bool) {
 	t.Helper()
-	if got := Loading(downscale(t, window)); got != want {
+	if got := isLoading(downscale(t, window)); got != want {
 		t.Errorf("Loading at the area average = %v, want %v", got, want)
 	}
 	for _, step := range []int{1, 2, 3} {
 		source := &fakeSource{t: t, width: window.Width, height: window.Height, red: window.At}
-		if got := Loading(NewSampledFrame(source, step)); got != want {
+		if got := isLoading(NewSampledFrame(source, step)); got != want {
 			t.Errorf("Loading at step %d = %v, want %v", step, got, want)
 		}
 		checkCheckBatches(t, source)
@@ -299,7 +299,7 @@ func TestLoadingNeedsThePixelsAroundTheCentreBoxDark(t *testing.T) {
 				frame := syntheticFrame(t)
 				paint(frame, syntheticBox, red, g)
 				want := red <= darkThreshold
-				if got := Loading(frame); got != want {
+				if got := isLoading(frame); got != want {
 					t.Errorf("Loading = %v, want %v", got, want)
 				}
 			})
@@ -319,7 +319,7 @@ func TestLoadingIsFalseWithAGreyPatchAnywhereAlongTheCentreBox(t *testing.T) {
 				t.Run(fmt.Sprintf("%s gap %d place %d", side, gap, index), func(t *testing.T) {
 					frame := syntheticFrame(t)
 					paint(frame, syntheticBox, patchRed, g)
-					if Loading(frame) {
+					if isLoading(frame) {
 						t.Error("Loading = true, want false")
 					}
 				})
@@ -335,7 +335,7 @@ func TestLoadingIsFalseWithAGreyBarOrAllFourSidesAroundTheCentreBox(t *testing.T
 		t.Run(side+" bar", func(t *testing.T) {
 			frame := syntheticFrame(t)
 			paint(frame, syntheticBox, patchRed, bar(side))
-			if Loading(frame) {
+			if isLoading(frame) {
 				t.Error("Loading = true, want false")
 			}
 		})
@@ -345,7 +345,7 @@ func TestLoadingIsFalseWithAGreyBarOrAllFourSidesAroundTheCentreBox(t *testing.T
 		for _, side := range sides {
 			paint(frame, syntheticBox, patchRed, patch(side))
 		}
-		if Loading(frame) {
+		if isLoading(frame) {
 			t.Error("Loading = true, want false")
 		}
 	})
@@ -371,7 +371,7 @@ func TestLoadingIgnoresLitContentAwayFromTheCentreBox(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := syntheticFrame(t)
 			frame.fill(tc.left, tc.top, tc.right, tc.bottom, 255)
-			if got := Loading(frame); got != tc.loading {
+			if got := isLoading(frame); got != tc.loading {
 				t.Errorf("Loading = %v, want %v", got, tc.loading)
 			}
 		})
@@ -400,7 +400,7 @@ func TestLoadingFindsABoxWhoseMiddleLinesAreBrokenUp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := newPrefetchFrame(syntheticFrame(t))
 			tc.notch(frame.pixelFrame)
-			if !Loading(frame) {
+			if !isLoading(frame) {
 				t.Error("Loading = false, want true")
 			}
 			if len(frame.unprefetchedAfterward) > 0 {
@@ -427,7 +427,7 @@ func TestLoadingPrefetchesLinesOutsideTheBoxInTheSecondBatch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			frame := newPrefetchFrame(tc.frame)
-			if !Loading(frame) {
+			if !isLoading(frame) {
 				t.Fatal("Loading = false, want true")
 			}
 			if len(frame.calls) != 2 {

@@ -28,8 +28,7 @@ const (
 	Playing Screen = iota
 	// LoadingScreen pauses Game Time.
 	LoadingScreen
-	// Menu pauses Game Time: a start-up screen, the main menu, character
-	// select or creation, the lobby, the save & exit screen.
+	// Menu pauses Game Time: the character screen, where save & exit leads.
 	Menu
 )
 
@@ -43,8 +42,10 @@ type Tracker struct {
 	log          *slog.Logger
 	gameTimeMode bool
 	sinks        []Sink
-	// loading is what the Sinks were last told: whether Game Time is paused.
-	loading bool
+	// paused is what the Sinks were last told: whether Game Time is paused.
+	paused bool
+	// last is the screen of the last counted Check, to name the end of a pause.
+	last Screen
 	// holdUntil is when Checks count again after a Run starts.
 	holdUntil time.Time
 }
@@ -61,21 +62,34 @@ func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
 // a Menu, and resumes on play. Going from a Menu to a Loading Screen sends
 // nothing.
 func (tracker *Tracker) Observe(now time.Time, screen Screen) {
-	loading := screen == LoadingScreen
+	paused := screen != Playing
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
-	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) || loading == tracker.loading {
+	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) {
 		return
 	}
-	tracker.loading = loading
-	if loading {
-		tracker.log.Info("Loading Screen: Game Time paused")
+	before := tracker.last
+	tracker.last = screen
+	if paused == tracker.paused {
+		return
+	}
+	tracker.paused = paused
+	if paused {
+		tracker.log.Info(screenName(screen) + ": Game Time paused")
 	} else {
-		tracker.log.Info("Loading Screen ended: Game Time resumed")
+		tracker.log.Info(screenName(before) + " ended: Game Time resumed")
 	}
 	for _, sink := range tracker.sinks {
-		sink.SetLoading(loading)
+		sink.SetLoading(paused)
 	}
+}
+
+// screenName is how the log calls the screen that paused or ended a pause.
+func screenName(screen Screen) string {
+	if screen == Menu {
+		return "Menu"
+	}
+	return "Loading Screen"
 }
 
 // StartRun starts a new Run on every Sink for an Offline Character created
@@ -89,7 +103,7 @@ func (tracker *Tracker) StartRun(now time.Time, character string) {
 		sink.StartRun(tracker.gameTimeMode)
 	}
 	if tracker.gameTimeMode {
-		tracker.loading = true
+		tracker.paused = true
 		tracker.holdUntil = now.Add(StartHold)
 	}
 }

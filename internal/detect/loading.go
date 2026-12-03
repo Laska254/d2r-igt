@@ -84,15 +84,24 @@ const (
 	logoTolerance    = 0.03
 )
 
-// Loading reports whether the frame shows a Loading Screen: the dark box in
+// isLoading reports whether the frame shows a Loading Screen: the dark box in
 // the centre, in the current or the legacy-graphics look, or the logo in the
 // bottom-right corner. It looks inside the game area: the frame without a
 // light title bar on top or a light border on the left, right and bottom,
 // such as the frame Wine draws around a Windowed Game Window.
-func Loading(frame Frame) bool {
+func isLoading(frame Frame) bool {
+	_, loadingScreen := look(frame)
+	return loadingScreen
+}
+
+// look is the Loading Screen check. Besides its answer it returns the game
+// area it found, or the whole frame when there is none, so that Classify can
+// look at the lines the check has read for a Menu too.
+func look(frame Frame) (gameArea, bool) {
 	width, height := frame.Size()
+	whole := gameArea{frame: frame, width: width, height: height}
 	if width <= 0 || height <= 0 {
-		return false
+		return whole, false
 	}
 	// The middle column and row find the game area; they come in the first
 	// batch, the probes' lines in the second (ADR-0001).
@@ -103,7 +112,7 @@ func Loading(frame Frame) bool {
 	}
 	area, ok := findGameArea(frame, width, height, middleColumn, middleRow)
 	if !ok {
-		return false
+		return whole, false
 	}
 
 	var columns, rows [len(centreProbes)]int
@@ -122,13 +131,13 @@ func Loading(frame Frame) bool {
 		)
 	}
 
-	return (area.centreBox(columns[:], rows[:]) && around.dark(frame)) ||
+	return area, (area.centreBox(columns[:], rows[:]) && around.dark(frame)) ||
 		area.logo(nearLogoColumn, nearLogoRow) ||
 		area.logo(farLogoColumn, farLogoRow)
 }
 
 // prefetcher is a Frame that can fetch many lines in one batch, such as a
-// SampledFrame: Loading asks for every line it may read in at most two
+// SampledFrame: isLoading asks for every line it may read in at most two
 // batches, so a Check is at most two round trips (ADR-0001).
 type prefetcher interface {
 	Prefetch(columns, rows []int)
@@ -387,18 +396,21 @@ const (
 	Playing Screen = iota
 	// LoadingScreen is the dark box in the centre or the logo in the corner.
 	LoadingScreen
-	// Menu is a start-up screen, the main menu, character select or
-	// creation, the lobby or the save & exit screen.
+	// Menu is the character screen, where save & exit leads.
 	Menu
 )
 
 // Classify tells what the frame shows: a Loading Screen, a Menu or play. A
-// Loading Screen wins over a Menu. Together with the Loading Screen check it
-// reads at most two batches of lines (ADR-0001).
+// Loading Screen wins over a Menu. The Menu check reads only rows the Loading
+// Screen check reads, so a Check stays at most two batches and costs no
+// extra pixels (ADR-0001).
 func Classify(frame Frame) Screen {
-	// Stub: Menus are not told apart yet.
-	if Loading(frame) {
+	area, loadingScreen := look(frame)
+	if loadingScreen {
 		return LoadingScreen
+	}
+	if area.menu() {
+		return Menu
 	}
 	return Playing
 }

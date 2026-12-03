@@ -196,9 +196,11 @@ func sleepUntil(ctx context.Context, deadline time.Time) bool {
 
 // screenOf maps what detect saw to what the Tracker takes.
 func screenOf(screen detect.Screen) tracker.Screen {
-	// Stub: only the Loading Screen is mapped yet.
-	if screen == detect.LoadingScreen {
+	switch screen {
+	case detect.LoadingScreen:
 		return tracker.LoadingScreen
+	case detect.Menu:
+		return tracker.Menu
 	}
 	return tracker.Playing
 }
