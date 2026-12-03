@@ -14,6 +14,8 @@ import (
 )
 
 func TestParseFlagsDefaults(t *testing.T) {
+	runtimeDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	var stderr bytes.Buffer
 	cfg, err := parseFlags(nil, &stderr)
 	if err != nil {
@@ -27,6 +29,7 @@ func TestParseFlagsDefaults(t *testing.T) {
 		livesplit:    "localhost:16834",
 		autostart:    true,
 		saveEvery:    time.Second,
+		state:        filepath.Join(runtimeDir, "d2r-igt", "state"),
 		openRetry:    3 * time.Second,
 		refreshEvery: time.Second,
 	}
@@ -38,6 +41,7 @@ func TestParseFlagsDefaults(t *testing.T) {
 func TestParseFlagsReadsEveryFlag(t *testing.T) {
 	args := []string{
 		"-interval", "100ms", "-step", "3", "-title", "D2R", "-log", "/tmp/d2r-igt.log",
+		"-stats", "10s", "-lso", "0.0.0.0:1234", "-livesplit", "192.168.0.5:16834", "-state", "/tmp/d2r-state", "-v", "-version",
 		"-stats", "10s", "-lso", "0.0.0.0:1234", "-livesplit", "192.168.0.5:16834", "-autostart=false", "-v", "-version",
 	}
 	cfg, err := parseFlags(args, &bytes.Buffer{})
@@ -53,6 +57,7 @@ func TestParseFlagsReadsEveryFlag(t *testing.T) {
 		stats:        10 * time.Second,
 		lso:          "0.0.0.0:1234",
 		livesplit:    "192.168.0.5:16834",
+		state:        "/tmp/d2r-state",
 		verbose:      true,
 		saveEvery:    time.Second,
 		openRetry:    3 * time.Second,
@@ -188,5 +193,26 @@ func TestNewLoggerFailsWhenTheLogCannotBeCreated(t *testing.T) {
 				t.Errorf("newLogger(%q) error = nil, want an error", path)
 			}
 		})
+	}
+}
+
+// An empty -state turns the state file off.
+func TestParseFlagsEmptyStateDisablesTheStateFile(t *testing.T) {
+	cfg, err := parseFlags([]string{"-state", ""}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("parseFlags error = %v", err)
+	}
+	if cfg.state != "" {
+		t.Errorf("state = %q, want empty", cfg.state)
+	}
+}
+
+func TestParseFlagsHelpDescribesState(t *testing.T) {
+	var stderr bytes.Buffer
+	if _, err := parseFlags([]string{"-h"}, &stderr); !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("error = %v, want flag.ErrHelp", err)
+	}
+	if !strings.Contains(stderr.String(), "-state") {
+		t.Errorf("usage = %q, want it to list -state", stderr.String())
 	}
 }

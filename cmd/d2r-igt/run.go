@@ -54,6 +54,16 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	defer stop()
 	log.Info("d2r-igt started", "version", version)
 	var sinks []tracker.Sink
+	sf, waitState := startStateFile(ctx, log, cfg.state)
+	// Cancelling first lets the state file writer finish and remove the file,
+	// on every return below.
+	defer func() {
+		stop()
+		waitState()
+	}()
+	if sf != nil {
+		sinks = append(sinks, sf)
+	}
 	lso, err := startLiveSplitOne(ctx, log, cfg.lso)
 	if err != nil {
 		fmt.Fprintln(stderr, "d2r-igt:", err)
@@ -121,6 +131,25 @@ func startLiveSplit(ctx context.Context, log *slog.Logger, addr string) *timer.L
 	ls := timer.NewLiveSplit(addr, log)
 	go ls.Run(ctx)
 	return ls
+}
+
+// startStateFile starts writing the state file at path, running until ctx is
+// done. It returns nil and a no-op wait when path is empty (the file is off).
+// wait blocks until the file is removed, so callers cancel ctx first; it
+// returns even when the writer failed to start, which is logged.
+func startStateFile(ctx context.Context, log *slog.Logger, path string) (sf *timer.StateFile, wait func()) {
+	if path == "" {
+		return nil, func() {}
+	}
+	sf = timer.NewStateFile(path, log)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := sf.Run(ctx); err != nil {
+			log.Error("cannot start the state file", "path", path, "err", err)
+		}
+	}()
+	return sf, func() { <-done }
 }
 
 // startAutoStart starts one saves.Watcher per Save Folder (cfg.saveDirs(home)),
