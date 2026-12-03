@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -21,10 +22,11 @@ const StartHold = 500 * time.Millisecond
 
 // Tracker turns Checks and new Offline Characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so its state survives
-// the Game Window closing and reopening. A Tracker is not safe for
-// concurrent use: Observe and StartRun are called from one goroutine, the
-// loop that owns the Checks.
+// the Game Window closing and reopening. A Tracker is safe for
+// concurrent use: Observe is called by the loop that owns the Checks while
+// StartRun is called by the Save Folder watchers.
 type Tracker struct {
+	mu           sync.Mutex
 	log          *slog.Logger
 	gameTimeMode bool
 	sinks        []Sink
@@ -44,6 +46,8 @@ func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
 // Observe records a Check made at now and tells the Sinks when it changes
 // whether a Loading Screen is shown.
 func (tracker *Tracker) Observe(now time.Time, loading bool) {
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
 	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) || loading == tracker.loading {
 		return
 	}
@@ -62,6 +66,8 @@ func (tracker *Tracker) Observe(now time.Time, loading bool) {
 // at now. In Game Time mode Game Time starts paused, and Checks are ignored
 // until StartHold has passed.
 func (tracker *Tracker) StartRun(now time.Time, character string) {
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
 	tracker.log.Info("new Offline Character: starting a new Run", "character", character)
 	for _, sink := range tracker.sinks {
 		sink.StartRun(tracker.gameTimeMode)
