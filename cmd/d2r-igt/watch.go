@@ -23,9 +23,10 @@ type opener func(title string) (capture.Window, error)
 // refreshed only before the first Check on a window, before each Check that
 // follows a failed one, and otherwise once cfg.refreshEvery has passed since
 // the last refresh. When a refresh fails the Game Window is lost: it is
-// closed and the loop goes back to opening it. A gone window thus first shows
-// up as a failed Check. A Check whose frame reports an error is not fed to
-// track, so the Tracker keeps its last state; the error is logged once per
+// closed, track is told (WindowLost) and the loop goes back to opening it. A
+// gone window thus first shows up as a failed Check. A Check whose frame
+// reports an error is not fed to track and is no loss, so the Tracker keeps
+// its last state; the error is logged once per
 // streak of failed Checks, and the end of the streak is logged too. With
 // cfg.stats above 0 the average Check cost is logged that often. The open
 // window is closed when watch returns.
