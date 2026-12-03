@@ -35,9 +35,9 @@ const (
 // Tracker turns Checks and new Offline Characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so it outlives the
 // Game Window closing and reopening: after a loss Game Time stays paused until
-// a Check finds a Loading Screen. A Tracker is safe for
-// concurrent use: Observe is called by the loop that owns the Checks while
-// StartRun is called by the Save Folder watchers.
+// a Check finds a Loading Screen. A Tracker is safe for concurrent use:
+// Observe is called by the loop that owns the Checks while StartRun is called
+// by the Save Folder watchers.
 type Tracker struct {
 	mu           sync.Mutex
 	log          *slog.Logger
@@ -49,6 +49,9 @@ type Tracker struct {
 	last Screen
 	// holdUntil is when Checks count again after a Run starts.
 	holdUntil time.Time
+	// waiting is set by a loss of the Game Window: Game Time stays paused
+	// until a Check finds a Loading Screen.
+	waiting bool
 }
 
 // New returns a Tracker that has seen no Loading Screen yet. With
@@ -68,6 +71,12 @@ func (tracker *Tracker) Observe(now time.Time, screen Screen) {
 	defer tracker.mu.Unlock()
 	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) {
 		return
+	}
+	if tracker.waiting {
+		if screen != LoadingScreen {
+			return
+		}
+		tracker.waiting = false
 	}
 	before := tracker.last
 	tracker.last = screen
@@ -93,14 +102,29 @@ func screenName(screen Screen) string {
 	return "Loading Screen"
 }
 
-// WindowLost records that the Game Window was lost at now (D2R crashed or was
-// closed). In Game Time mode it pauses Game Time unless it is already paused
-// (a Loading Screen, a Menu or a new Run) and logs "Game Window lost: Game
-// Time paused". From then on Game Time stays paused, whatever the Checks see,
-// until one finds a Loading Screen; after that the usual rules apply (play
-// resumes it, a Menu keeps it paused). A new Run (StartRun) does not end the
-// wait. In Real Time mode it does nothing.
+// WindowLost tells the Tracker that the Game Window was lost (D2R crashed or
+// was closed); now is when the loss was noticed. In Game Time mode it pauses
+// Game Time unless it is already paused (a Loading Screen, a Menu or a new
+// Run) and logs "Game Window lost: Game Time paused". From then on Game Time
+// stays paused, whatever the Checks see, until one finds a Loading Screen;
+// after that the usual rules apply (play resumes it, a Menu keeps it
+// paused). A new Run (StartRun) ends the wait. In Real Time mode it does
+// nothing.
 func (tracker *Tracker) WindowLost(now time.Time) {
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	if !tracker.gameTimeMode {
+		return
+	}
+	tracker.waiting = true
+	if tracker.paused {
+		return
+	}
+	tracker.paused = true
+	tracker.log.Info("Game Window lost: Game Time paused")
+	for _, sink := range tracker.sinks {
+		sink.SetLoading(true)
+	}
 }
 
 // StartRun starts a new Run on every Sink for an Offline Character created
@@ -115,6 +139,7 @@ func (tracker *Tracker) StartRun(now time.Time, character string) {
 	}
 	if tracker.gameTimeMode {
 		tracker.paused = true
+		tracker.waiting = false
 		tracker.holdUntil = now.Add(StartHold)
 	}
 }

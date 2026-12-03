@@ -26,10 +26,10 @@ type opener func(title string) (capture.Window, error)
 // closed, track is told (WindowLost) and the loop goes back to opening it. A
 // gone window thus first shows up as a failed Check. A Check whose frame
 // reports an error is not fed to track and is no loss, so the Tracker keeps
-// its last state; the error is logged once per
-// streak of failed Checks, and the end of the streak is logged too. With
-// cfg.stats above 0 the average Check cost is logged that often. The open
-// window is closed when watch returns.
+// its last state; the error is logged once per streak of failed Checks, and
+// the end of the streak is logged too. With cfg.stats above 0 the average
+// Check cost is logged that often. The open window is closed when watch
+// returns.
 //
 // watch returns nil when ctx ends, and the error wrapping
 // capture.ErrUnsupported when open reports it: no retry can help then.
@@ -134,6 +134,7 @@ func (loop *checkLoop) check(window capture.Window) bool {
 	if loop.stale || start.Sub(loop.refreshed) >= loop.cfg.refreshEvery {
 		if err := window.Refresh(); err != nil {
 			loop.log.Info("lost the Game Window", "err", err)
+			loop.track.WindowLost(time.Now())
 			return false
 		}
 		loop.stale, loop.refreshed = false, start
