@@ -23,12 +23,13 @@ type opener func(title string) (capture.Window, error)
 // refreshed only before the first Check on a window, before each Check that
 // follows a failed one, and otherwise once cfg.refreshEvery has passed since
 // the last refresh. When a refresh fails the Game Window is lost: it is
-// closed and the loop goes back to opening it. A gone window thus first shows
-// up as a failed Check. A Check whose frame reports an error is not fed to
-// track, so the Tracker keeps its last state; the error is logged once per
-// streak of failed Checks, and the end of the streak is logged too. With
-// cfg.stats above 0 the average Check cost is logged that often. The open
-// window is closed when watch returns.
+// closed, track is told (WindowLost) and the loop goes back to opening it. A
+// gone window thus first shows up as a failed Check. A Check whose frame
+// reports an error is not fed to track and is no loss, so the Tracker keeps
+// its last state; the error is logged once per streak of failed Checks, and
+// the end of the streak is logged too. With cfg.stats above 0 the average
+// Check cost is logged that often. The open window is closed when watch
+// returns.
 //
 // watch returns nil when ctx ends, and the error wrapping
 // capture.ErrUnsupported when open reports it: no retry can help then.
@@ -133,6 +134,7 @@ func (loop *checkLoop) check(window capture.Window) bool {
 	if loop.stale || start.Sub(loop.refreshed) >= loop.cfg.refreshEvery {
 		if err := window.Refresh(); err != nil {
 			loop.log.Info("lost the Game Window", "err", err)
+			loop.track.WindowLost(time.Now())
 			return false
 		}
 		loop.stale, loop.refreshed = false, start
@@ -140,8 +142,9 @@ func (loop *checkLoop) check(window capture.Window) bool {
 	frame := detect.NewSampledFrame(window, loop.cfg.step)
 	screen := screenOf(detect.Classify(frame))
 	if screen == tracker.Menu && !loop.cfg.menuPause {
-		// The Menu pause is opt-in: off, the character screen is play.
-		screen = tracker.Playing
+		// The Menu pause is opt-in: off, the character screen is play, but
+		// the Tracker still learns it was seen (the rejoin after a loss).
+		screen = tracker.IgnoredMenu
 	}
 	if err := frame.Err(); err != nil {
 		loop.stale = true
