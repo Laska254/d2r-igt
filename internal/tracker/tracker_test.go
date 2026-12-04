@@ -50,6 +50,13 @@ func quietLog() *slog.Logger {
 // start is an arbitrary fixed moment; tests never read the clock.
 var start = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
+// startUp feeds the Checks of a restarted D2R from at on, one second apart:
+// its start-up Loading Screen, then the title screen.
+func startUp(tracker *Tracker, at time.Time) {
+	tracker.Observe(at, LoadingScreen)
+	tracker.Observe(at.Add(time.Second), Playing)
+}
+
 func TestObserveForwardsOnlyChanges(t *testing.T) {
 	sink := &fakeSink{}
 	tracker := New(quietLog(), true, sink)
@@ -209,10 +216,11 @@ func TestRealTimeModeHasNoHold(t *testing.T) {
 
 // The Game Window being lost means no Checks until it reopens, and Game Time
 // is paused from the loss. The same Tracker carries on, and after a loss Game
-// Time stays paused until a Check finds a Loading Screen, whatever the loss
-// interrupted: play or a Menu on the reopened window sends nothing, since the
-// restart's logos, title screen and main menu read as play. After that Loading
-// Screen the usual rules apply. The prototype once forgot the state and left
+// Time stays paused, whatever the loss interrupted, through the restarted
+// D2R's start-up Loading Screen until a Check finds the next one (the
+// rejoin's): play or a Menu on the reopened window sends nothing, since the
+// restart's logos, title screen and main menu read as play. After the
+// rejoin's Loading Screen the usual rules apply. The prototype once forgot the state and left
 // the Timer stuck paused.
 func TestStateSurvivesGameWindowReopen(t *testing.T) {
 	loadingBefore := func(tracker *Tracker) []string {
@@ -249,20 +257,26 @@ func TestStateSurvivesGameWindowReopen(t *testing.T) {
 		{"lost on a Loading Screen, play alone", loadingBefore, nil, []Screen{Playing, Playing}, nil},
 		{"lost on a Loading Screen, a Menu then play", loadingBefore, nil, []Screen{Menu, Playing}, nil},
 		{"lost on a Loading Screen, reopens on one", loadingBefore, nil, []Screen{LoadingScreen}, nil},
-		{"lost on a Loading Screen, then play", loadingBefore, nil, []Screen{LoadingScreen, Playing}, []string{"resume"}},
-		{"lost on a Loading Screen, play, a Loading Screen, play", loadingBefore, nil, []Screen{Playing, LoadingScreen, Playing}, []string{"resume"}},
+		{"lost on a Loading Screen, the start-up one then play", loadingBefore, nil, []Screen{LoadingScreen, Playing}, nil},
+		{"lost on a Loading Screen, start-up, play, the rejoin's, play", loadingBefore, nil, []Screen{LoadingScreen, Playing, LoadingScreen, Playing}, []string{"resume"}},
+		{"lost on a Loading Screen, play, start-up, play", loadingBefore, nil, []Screen{Playing, LoadingScreen, Playing}, nil},
+		{"lost on a Loading Screen, play, start-up, play, the rejoin's, play", loadingBefore, nil, []Screen{Playing, LoadingScreen, Playing, LoadingScreen, Playing}, []string{"resume"}},
+		{"lost on a Loading Screen, a long start-up one then play", loadingBefore, nil, []Screen{LoadingScreen, LoadingScreen, LoadingScreen, Playing}, nil},
+		{"lost on a Loading Screen, a long start-up one, the rejoin's, play", loadingBefore, nil, []Screen{LoadingScreen, LoadingScreen, Playing, LoadingScreen, LoadingScreen, Playing}, []string{"resume"}},
 		{"lost in a Menu, play alone", menuBefore, nil, []Screen{Playing}, nil},
 		{"lost in a Menu, still in it", menuBefore, nil, []Screen{Menu, Menu}, nil},
-		{"lost in a Menu, then a Loading Screen and play", menuBefore, nil, []Screen{Menu, LoadingScreen, Playing}, []string{"resume"}},
+		{"lost in a Menu, then the start-up Loading Screen and play", menuBefore, nil, []Screen{Menu, LoadingScreen, Playing}, nil},
+		{"lost in a Menu, start-up, a Menu, the rejoin's, play", menuBefore, nil, []Screen{LoadingScreen, Menu, LoadingScreen, Playing}, []string{"resume"}},
 		{"lost playing, play alone", playingBefore, []string{"pause"}, []Screen{Playing, Playing}, nil},
 		{"lost playing, reopens in a Menu", playingBefore, []string{"pause"}, []Screen{Menu, Playing}, nil},
-		{"lost playing, a Loading Screen then play", playingBefore, []string{"pause"}, []Screen{LoadingScreen, Playing}, []string{"resume"}},
-		{"lost playing, a Loading Screen then a Menu", playingBefore, []string{"pause"}, []Screen{LoadingScreen, Menu}, nil},
-		{"lost playing, play, a Loading Screen, play", playingBefore, []string{"pause"}, []Screen{Playing, LoadingScreen, Playing}, []string{"resume"}},
+		{"lost playing, the start-up Loading Screen then play", playingBefore, []string{"pause"}, []Screen{LoadingScreen, Playing}, nil},
+		{"lost playing, start-up, play, the rejoin's, play", playingBefore, []string{"pause"}, []Screen{LoadingScreen, Playing, LoadingScreen, Playing}, []string{"resume"}},
+		{"lost playing, start-up, the rejoin's, a Menu", playingBefore, []string{"pause"}, []Screen{LoadingScreen, Menu, LoadingScreen, Menu}, nil},
+		{"lost playing, play, start-up, play", playingBefore, []string{"pause"}, []Screen{Playing, LoadingScreen, Playing}, nil},
 		{"lost before any Check, play alone", noCheckBefore, []string{"pause"}, []Screen{Playing}, nil},
-		{"lost before any Check, a Loading Screen then play", noCheckBefore, []string{"pause"}, []Screen{LoadingScreen, Playing}, []string{"resume"}},
+		{"lost before any Check, start-up, play, the rejoin's, play", noCheckBefore, []string{"pause"}, []Screen{LoadingScreen, Playing, LoadingScreen, Playing}, []string{"resume"}},
 		{"lost right after a new Offline Character, play alone", newCharacterBefore, nil, []Screen{Playing}, nil},
-		{"lost right after a new Offline Character, a Loading Screen then play", newCharacterBefore, nil, []Screen{LoadingScreen, Playing}, []string{"resume"}},
+		{"lost right after a new Offline Character, start-up, play, the rejoin's, play", newCharacterBefore, nil, []Screen{LoadingScreen, Playing, LoadingScreen, Playing}, []string{"resume"}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -290,9 +304,10 @@ func TestWindowLostThenAMenuThenPlayResumesOnce(t *testing.T) {
 	tracker.Observe(start, Playing)
 	tracker.WindowLost(start.Add(time.Second))
 	sink.expect(t, "loss while playing", "pause")
+	startUp(tracker, start.Add(time.Minute-10*time.Second))
 	tracker.Observe(start.Add(time.Minute), Menu)
 	tracker.Observe(start.Add(time.Minute+time.Second), LoadingScreen)
-	sink.expect(t, "Menu and Loading Screen after the reopen")
+	sink.expect(t, "start-up, Menu and Loading Screen after the reopen")
 	tracker.Observe(start.Add(time.Minute+2*time.Second), Playing)
 	sink.expect(t, "play", "resume")
 }
@@ -305,6 +320,7 @@ func TestWindowLostTwiceSendsOnePause(t *testing.T) {
 	tracker.WindowLost(start.Add(time.Second))
 	tracker.WindowLost(start.Add(2 * time.Second))
 	sink.expect(t, "two losses", "pause")
+	startUp(tracker, start.Add(time.Minute-10*time.Second))
 	tracker.Observe(start.Add(time.Minute), LoadingScreen)
 	tracker.Observe(start.Add(time.Minute+time.Second), Playing)
 	sink.expect(t, "a Loading Screen then play", "resume")
@@ -328,6 +344,7 @@ func TestWindowLostThenPlayLogsTheResume(t *testing.T) {
 
 	tracker.Observe(start, Playing)
 	tracker.WindowLost(start.Add(time.Second))
+	startUp(tracker, start.Add(time.Minute-10*time.Second))
 	tracker.Observe(start.Add(time.Minute), LoadingScreen)
 	tracker.Observe(start.Add(time.Minute+time.Second), Playing)
 	if want := "Game Time resumed"; !strings.Contains(logged.String(), want) {
@@ -372,12 +389,14 @@ func TestASecondLossWaitsForALoadingScreenAgain(t *testing.T) {
 	tracker := New(quietLog(), true, sink)
 
 	tracker.WindowLost(start)
+	startUp(tracker, start.Add(time.Minute-10*time.Second))
 	tracker.Observe(start.Add(time.Minute), LoadingScreen)
 	tracker.Observe(start.Add(time.Minute+time.Second), Playing)
 	sink.expect(t, "first loss and rejoin", "pause", "resume")
 	tracker.WindowLost(start.Add(time.Hour))
 	tracker.Observe(start.Add(time.Hour+time.Minute), Playing)
-	sink.expect(t, "second loss, play alone", "pause")
+	startUp(tracker, start.Add(time.Hour+time.Minute+time.Second))
+	sink.expect(t, "second loss, play and start-up", "pause")
 	tracker.Observe(start.Add(time.Hour+2*time.Minute), LoadingScreen)
 	tracker.Observe(start.Add(time.Hour+2*time.Minute+time.Second), Playing)
 	sink.expect(t, "a Loading Screen then play", "resume")
@@ -388,6 +407,7 @@ func TestWindowLostForwardsToEverySink(t *testing.T) {
 	tracker := New(quietLog(), true, first, second)
 
 	tracker.WindowLost(start)
+	startUp(tracker, start.Add(time.Minute-10*time.Second))
 	tracker.Observe(start.Add(time.Minute), LoadingScreen)
 	tracker.Observe(start.Add(time.Minute+time.Second), Playing)
 	for name, sink := range map[string]*fakeSink{"first": first, "second": second} {
@@ -414,6 +434,73 @@ func TestWindowLostWhilePausedSendsAndLogsNothing(t *testing.T) {
 			t.Errorf("screen %v: log = %q, want no line about the loss", screen, logged.String())
 		}
 	}
+}
+
+// D2R's start-up Loading Screen ending is logged, so a runner sees why Game
+// Time stays paused through the title screen.
+func TestWindowLostLogsTheStartUpLoadingScreen(t *testing.T) {
+	var logged bytes.Buffer
+	tracker := New(slog.New(slog.NewTextHandler(&logged, nil)), true, &fakeSink{})
+
+	tracker.WindowLost(start)
+	logged.Reset()
+	tracker.Observe(start.Add(time.Minute), LoadingScreen)
+	if logged.Len() != 0 {
+		t.Errorf("start-up Loading Screen shown: log = %q, want nothing yet", logged.String())
+	}
+	tracker.Observe(start.Add(time.Minute+time.Second), Playing)
+	if want := "start-up Loading Screen ended: Game Time stays paused until the next Loading Screen"; !strings.Contains(logged.String(), want) {
+		t.Errorf("log = %q, want it to contain %q", logged.String(), want)
+	}
+	if strings.Contains(logged.String(), "Game Time resumed") {
+		t.Errorf("log = %q, want no resume after the start-up Loading Screen", logged.String())
+	}
+}
+
+// D2R crashing again after its start-up Loading Screen: the next start-up
+// Loading Screen is skipped too.
+func TestALossAfterTheStartUpLoadingScreenSkipsTheNextOne(t *testing.T) {
+	sink := &fakeSink{}
+	tracker := New(quietLog(), true, sink)
+
+	tracker.WindowLost(start)
+	startUp(tracker, start.Add(time.Minute))
+	tracker.WindowLost(start.Add(2 * time.Minute))
+	startUp(tracker, start.Add(3*time.Minute))
+	sink.expect(t, "two losses, each with its start-up", "pause")
+	tracker.Observe(start.Add(4*time.Minute), LoadingScreen)
+	tracker.Observe(start.Add(4*time.Minute+time.Second), Playing)
+	sink.expect(t, "the rejoin's Loading Screen then play", "resume")
+}
+
+// D2R crashing again during its start-up Loading Screen: the next start-up
+// Loading Screen is skipped too.
+func TestALossDuringTheStartUpLoadingScreenSkipsTheNextOne(t *testing.T) {
+	sink := &fakeSink{}
+	tracker := New(quietLog(), true, sink)
+
+	tracker.WindowLost(start)
+	tracker.Observe(start.Add(time.Minute), LoadingScreen)
+	tracker.WindowLost(start.Add(2 * time.Minute))
+	startUp(tracker, start.Add(3*time.Minute))
+	sink.expect(t, "two losses", "pause")
+	tracker.Observe(start.Add(4*time.Minute), LoadingScreen)
+	tracker.Observe(start.Add(4*time.Minute+time.Second), Playing)
+	sink.expect(t, "the rejoin's Loading Screen then play", "resume")
+}
+
+// A new Offline Character during D2R's start-up Loading Screen ends the wait.
+func TestStartRunDuringTheStartUpLoadingScreenEndsTheWait(t *testing.T) {
+	sink := &fakeSink{}
+	tracker := New(quietLog(), true, sink)
+
+	tracker.WindowLost(start)
+	tracker.Observe(start.Add(time.Minute), LoadingScreen)
+	created := start.Add(2 * time.Minute)
+	tracker.StartRun(created, "Hero")
+	sink.expect(t, "loss and new Offline Character", "pause", "start paused")
+	tracker.Observe(created.Add(StartHold), Playing)
+	sink.expect(t, "play after the hold", "resume")
 }
 
 func TestRealTimeModeIgnoresWindowLost(t *testing.T) {

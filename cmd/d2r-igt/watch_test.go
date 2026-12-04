@@ -194,13 +194,13 @@ func TestWatchRetriesAfterAnOpenError(t *testing.T) {
 // Closing and reopening the game needs no restart. A Game Window that is
 // gone first shows up as a failed Check; the Refresh on the next Check fails
 // too, so the window is closed and the loop opens the new one. A Loading
-// Screen that the lost window showed stays until a Check on the new one ends
-// it.
+// Screen that the lost window showed stays through the new one's start-up
+// Loading Screen until play after the next Loading Screen ends it.
 func TestWatchReopensALostGameWindow(t *testing.T) {
 	shots := loadFrames(t)
 	playing, loading := step{shot: shots.playing}, step{shot: shots.loading}
 	first := newFakeWindow(playing, loading, step{shot: shots.loading, lost: true})
-	second := newFakeWindow(loading, loading, playing)
+	second := newFakeWindow(loading, loading, playing, loading, playing)
 	opener := &fakeOpener{results: []openResult{{window: first}, {err: capture.ErrNotFound}, {window: second}}}
 	run := startWatch(t, testConfig(), opener)
 
@@ -229,8 +229,9 @@ func TestWatchReopensALostGameWindow(t *testing.T) {
 }
 
 // A Game Window lost while playing pauses Game Time at once, before the loop
-// goes back to opening it, and stays paused until a Check on the reopened
-// window finds a Loading Screen; play alone does not resume it.
+// goes back to opening it, and stays paused through the reopened window's
+// start-up Loading Screen until a Check finds the next one; play alone does
+// not resume it.
 func TestWatchLostWhilePlayingPausesUntilALoadingScreen(t *testing.T) {
 	shots := loadFrames(t)
 	playing, loading := step{shot: shots.playing}, step{shot: shots.loading}
@@ -241,8 +242,10 @@ func TestWatchLostWhilePlayingPausesUntilALoadingScreen(t *testing.T) {
 		want   []bool
 	}{
 		{"reopens playing", []step{playing, playing, playing}, []bool{true}},
-		{"reopens playing, then a Loading Screen and play", []step{playing, loading, playing}, []bool{true, false}},
-		{"reopens on a Loading Screen", []step{loading, loading, playing}, []bool{true, false}},
+		{"reopens playing, then the start-up Loading Screen and play", []step{playing, loading, playing}, []bool{true}},
+		{"reopens playing, start-up, play, a Loading Screen and play", []step{playing, loading, playing, loading, playing}, []bool{true, false}},
+		{"reopens on the start-up Loading Screen", []step{loading, loading, playing}, []bool{true}},
+		{"reopens on the start-up Loading Screen, then the rejoin's", []step{loading, loading, playing, loading, playing}, []bool{true, false}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -286,7 +289,8 @@ func TestWatchPausesAtTheLossNotAtTheReopen(t *testing.T) {
 }
 
 // Lost on a Loading Screen: Game Time is already paused, so the loss sends
-// nothing more, and only play after a later Loading Screen resumes it.
+// nothing more, and only play after the Loading Screen that follows the
+// start-up one resumes it.
 func TestWatchLostOnALoadingScreenSendsNoSecondPause(t *testing.T) {
 	shots := loadFrames(t)
 	playing, loading := step{shot: shots.playing}, step{shot: shots.loading}
@@ -296,7 +300,8 @@ func TestWatchLostOnALoadingScreenSendsNoSecondPause(t *testing.T) {
 		want   []bool
 	}{
 		{"play alone", []step{playing, playing, playing}, []bool{true}},
-		{"a Loading Screen then play", []step{loading, loading, playing}, []bool{true, false}},
+		{"the start-up Loading Screen then play", []step{loading, loading, playing}, []bool{true}},
+		{"start-up, play, a Loading Screen then play", []step{loading, loading, playing, loading, playing}, []bool{true, false}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,8 +341,8 @@ func TestWatchFailedChecksWithoutALossSendNothing(t *testing.T) {
 }
 
 // Lost while playing, the reopened window shows a Menu: play after it does
-// not resume Game Time, a Loading Screen then play does. One pause at the
-// loss.
+// not resume Game Time, the start-up Loading Screen, a Menu, a Loading
+// Screen then play does. One pause at the loss.
 func TestWatchLostWhilePlayingStaysPausedThroughAMenu(t *testing.T) {
 	shots := loadFrames(t)
 	picture, err := loadScreenshot(menuShot, false)
@@ -351,7 +356,7 @@ func TestWatchLostWhilePlayingStaysPausedThroughAMenu(t *testing.T) {
 		want   []bool
 	}{
 		{"a Menu then play", []step{menu, menu, playing, playing}, []bool{true}},
-		{"a Menu, a Loading Screen, play", []step{menu, menu, loading, playing}, []bool{true, false}},
+		{"start-up, a Menu, a Loading Screen, play", []step{loading, playing, menu, menu, loading, playing}, []bool{true, false}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -376,7 +381,8 @@ func TestWatchLostWhilePlayingStaysPausedThroughAMenu(t *testing.T) {
 }
 
 // Lost while a Menu already paused Game Time: no second pause, and play alone
-// after the reopen does not resume it.
+// after the reopen does not resume it; play after the Loading Screen that
+// follows the start-up one does.
 func TestWatchLostInAMenuSendsNoSecondPause(t *testing.T) {
 	shots := loadFrames(t)
 	picture, err := loadScreenshot(menuShot, false)
@@ -390,7 +396,7 @@ func TestWatchLostInAMenuSendsNoSecondPause(t *testing.T) {
 		want   []bool
 	}{
 		{"play alone", []step{menu, playing, playing}, []bool{true}},
-		{"a Loading Screen then play", []step{menu, loading, playing}, []bool{true, false}},
+		{"start-up, a Menu, a Loading Screen then play", []step{loading, playing, menu, loading, playing}, []bool{true, false}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
