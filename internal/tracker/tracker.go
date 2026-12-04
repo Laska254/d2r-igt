@@ -30,29 +30,32 @@ const (
 	LoadingScreen
 	// Menu pauses Game Time: the character screen, where save & exit leads.
 	Menu
+	// IgnoredMenu is the character screen while -menu-pause is off: it is
+	// play, but after a loss of the Game Window it shows that the restarted
+	// game reached the character screen.
+	IgnoredMenu
 )
 
-// wait is how far a Tracker is in waiting for the restarted game after the
-// Game Window was lost.
+// wait is how far a Tracker is in waiting for the rejoin after the Game
+// Window was lost.
 type wait int
 
 const (
 	// notWaiting: Checks count as usual.
 	notWaiting wait = iota
-	// beforeStartUp: no Loading Screen seen since the loss yet. The first one
-	// is D2R's start-up Loading Screen, shown before the title screen.
-	beforeStartUp
-	// duringStartUp: the start-up Loading Screen is shown.
-	duringStartUp
-	// afterStartUp: the start-up Loading Screen ended; the next Loading
-	// Screen (the rejoin's) ends the wait.
-	afterStartUp
+	// beforeMenu: the restarted D2R has not shown the character screen yet.
+	// Its Loading Screens until then (start-up, after a key press on the
+	// title screen) do not end the wait.
+	beforeMenu
+	// afterMenu: the character screen was seen; the next Loading Screen (the
+	// rejoin's) ends the wait.
+	afterMenu
 )
 
 // Tracker turns Checks and new Offline Characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so it outlives the
 // Game Window closing and reopening: after a loss Game Time stays paused
-// through D2R's start-up Loading Screen until a Check finds the next one. A
+// until a Check finds a Loading Screen after the character screen. A
 // Tracker is safe for concurrent use:
 // Observe is called by the loop that owns the Checks while StartRun is called
 // by the Save Folder watchers.
@@ -68,7 +71,7 @@ type Tracker struct {
 	// holdUntil is when Checks count again after a Run starts.
 	holdUntil time.Time
 	// wait is set by a loss of the Game Window: Game Time stays paused
-	// through the start-up Loading Screen until a Check finds the next one.
+	// until a Check finds a Loading Screen after the character screen.
 	wait wait
 }
 
@@ -84,7 +87,7 @@ func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
 // a Menu, and resumes on play. Going from a Menu to a Loading Screen sends
 // nothing.
 func (tracker *Tracker) Observe(now time.Time, screen Screen) {
-	paused := screen != Playing
+	paused := screen == LoadingScreen || screen == Menu
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
 	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) {
@@ -109,19 +112,16 @@ func (tracker *Tracker) Observe(now time.Time, screen Screen) {
 	}
 }
 
-// waitEnds moves the wait for the restarted game on by a Check that saw
-// screen and reports whether that Check ends it. D2R's start-up Loading
-// Screen is skipped: it is shown before the title screen, so ending the wait
-// there would count the title screen and the menus.
+// waitEnds moves the wait for the rejoin on by a Check that saw screen and
+// reports whether that Check ends it. A restarted D2R shows Loading Screens
+// before the character screen (at start-up and after a key press on the title
+// screen), so only a Loading Screen after the character screen ends the wait.
 func (tracker *Tracker) waitEnds(screen Screen) bool {
-	loading := screen == LoadingScreen
 	switch {
-	case tracker.wait == beforeStartUp && loading:
-		tracker.wait = duringStartUp
-	case tracker.wait == duringStartUp && !loading:
-		tracker.wait = afterStartUp
-		tracker.log.Info("start-up Loading Screen ended: Game Time stays paused until the next Loading Screen")
-	case tracker.wait == afterStartUp && loading:
+	case tracker.wait == beforeMenu && (screen == Menu || screen == IgnoredMenu):
+		tracker.wait = afterMenu
+		tracker.log.Info("character screen seen: Game Time stays paused until the next Loading Screen")
+	case tracker.wait == afterMenu && screen == LoadingScreen:
 		tracker.wait = notWaiting
 		return true
 	}
@@ -140,18 +140,18 @@ func screenName(screen Screen) string {
 // was closed); now is when the loss was noticed. In Game Time mode it pauses
 // Game Time unless it is already paused (a Loading Screen, a Menu or a new
 // Run) and logs "Game Window lost: Game Time paused". From then on Game Time
-// stays paused, whatever the Checks see, through the first Loading Screen
-// (D2R's start-up one) until a Check finds the next one (the rejoin's);
-// after that the usual rules apply (play resumes it, a Menu keeps it
-// paused). A new Run (StartRun) ends the wait. In Real Time mode it does
-// nothing.
+// stays paused, whatever the Checks see, until a Check finds a Loading
+// Screen after the character screen (the rejoin's): the restarted D2R's
+// Loading Screens before it do not count. After that the usual rules apply
+// (play resumes it, a Menu keeps it paused). A new Run (StartRun) ends the
+// wait. In Real Time mode it does nothing.
 func (tracker *Tracker) WindowLost(now time.Time) {
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
 	if !tracker.gameTimeMode {
 		return
 	}
-	tracker.wait = beforeStartUp
+	tracker.wait = beforeMenu
 	if tracker.paused {
 		return
 	}
