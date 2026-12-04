@@ -65,3 +65,4 @@ character screens are Menus.
 | `1612x938-windowed-town-1.png` to `-3.png` | playing: town, Windowed 1600x900 inside the Wine frame | current |
 | `1292x758-windowed-menu.png` | Menu: character screen, Windowed 1280x720 inside the Wine frame; source: the user's capture via menushot, D2R 3.4.95032 under Proton-CachyOS | current |
 | `1612x938-windowed-menu.png` | Menu: character screen, Windowed 1600x900 inside the Wine frame; source: the user's capture via menushot, D2R 3.4.95032 under Proton-CachyOS | current |
+| `1292x758-windowed-menu-anim-1.png` to `-6.png` | Menu: character screen, Windowed 1280x720 inside the Wine frame, animated scene: six different moments of the idle animation, untouched Offline list with the character standing; source: the user's captures via `menutrap -keep missed` | current |
