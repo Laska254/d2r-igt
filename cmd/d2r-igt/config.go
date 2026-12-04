@@ -78,14 +78,31 @@ type config struct {
 // of range (-interval or -step below 1, -stats below 0) or any argument that
 // is not a flag.
 func parseFlags(args []string, stderr io.Writer) (config, error) {
-	cfg := config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery, saveEvery: defaultSaveEvery}
+	cfg, fs := newFlagSet(stderr, "", "log file (default: standard error)")
+	if err := fs.Parse(args); err != nil {
+		return config{}, err
+	}
+	if fs.NArg() > 0 {
+		return config{}, reject(fs, stderr, fmt.Errorf("unexpected argument %q", fs.Arg(0)))
+	}
+	if err := cfg.validate(); err != nil {
+		return config{}, reject(fs, stderr, err)
+	}
+	return *cfg, nil
+}
+
+// newFlagSet returns the defaults and the flag set that fills them, for
+// parseFlags and parseLaunchFlags. logPath is the -log default and logUsage
+// its help text.
+func newFlagSet(stderr io.Writer, logPath, logUsage string) (*config, *flag.FlagSet) {
+	cfg := &config{openRetry: defaultOpenRetry, refreshEvery: defaultRefreshEvery, saveEvery: defaultSaveEvery}
 	fs := flag.NewFlagSet("d2r-igt", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&cfg.version, "version", false, "print the version and exit")
 	fs.DurationVar(&cfg.interval, "interval", 50*time.Millisecond, "time between Checks for a Loading Screen")
 	fs.IntVar(&cfg.step, "step", 2, "read every n-th pixel line of the Game Window (1 = all; higher is lighter but less tested)")
 	fs.StringVar(&cfg.title, "title", defaultTitle, "title of the Game Window")
-	fs.StringVar(&cfg.logPath, "log", "", "log file (default: standard error)")
+	fs.StringVar(&cfg.logPath, "log", logPath, logUsage)
 	fs.DurationVar(&cfg.stats, "stats", 0, "log the average Check cost this often (0 = off)")
 	fs.StringVar(&cfg.saves, "saves", "", "Save Folders separated like PATH (default: look for them)")
 	fs.StringVar(&cfg.lso, "lso", "127.0.0.1:16840", "address LiveSplit One connects to with \"Connect to Server\" (empty = off)")
@@ -94,45 +111,49 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
 	fs.BoolVar(&cfg.menuPause, "menu-pause", false, "pause Game Time on the character screen after save & exit")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
-	if err := fs.Parse(args); err != nil {
-		return config{}, err
-	}
-	var invalid error
+	return cfg, fs
+}
+
+// validate returns an error for a value out of range (-interval or -step
+// below 1, -stats below 0).
+func (c *config) validate() error {
 	switch {
-	case fs.NArg() > 0:
-		invalid = fmt.Errorf("unexpected argument %q", fs.Arg(0))
-	case cfg.interval <= 0:
-		invalid = fmt.Errorf("-interval must be above 0, got %v", cfg.interval)
-	case cfg.step < 1:
-		invalid = fmt.Errorf("-step must be 1 or more, got %d", cfg.step)
-	case cfg.stats < 0:
-		invalid = fmt.Errorf("-stats must be 0 or more, got %v", cfg.stats)
+	case c.interval <= 0:
+		return fmt.Errorf("-interval must be above 0, got %v", c.interval)
+	case c.step < 1:
+		return fmt.Errorf("-step must be 1 or more, got %d", c.step)
+	case c.stats < 0:
+		return fmt.Errorf("-stats must be 0 or more, got %v", c.stats)
 	}
-	if invalid != nil {
-		fmt.Fprintln(stderr, invalid)
-		fs.Usage()
-		return config{}, invalid
-	}
-	return cfg, nil
+	return nil
+}
+
+// reject writes err and the usage to stderr and returns err.
+func reject(fs *flag.FlagSet, stderr io.Writer, err error) error {
+	fmt.Fprintln(stderr, err)
+	fs.Usage()
+	return err
 }
 
 // newLogger returns the logger the flags ask for: to the file at path (its
 // folder is created when missing), or to stderr when path is empty; at debug
-// level when verbose. closeLog closes the file and is never nil.
-func newLogger(path string, verbose bool, stderr io.Writer) (log *slog.Logger, closeLog func() error, err error) {
+// level when verbose. file is the log file for a game command's output, nil
+// when the log goes to stderr. closeLog closes the file and is never nil.
+func newLogger(path string, verbose bool, stderr io.Writer) (log *slog.Logger, file io.Writer, closeLog func() error, err error) {
 	level := slog.LevelInfo
 	if verbose {
 		level = slog.LevelDebug
 	}
-	out, closeLog := stderr, func() error { return nil }
+	var out io.Writer = stderr
+	closeLog = func() error { return nil }
 	if path != "" {
-		file, err := openLogFile(path)
+		f, err := openLogFile(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		out, closeLog = file, file.Close
+		out, file, closeLog = f, f, f.Close
 	}
-	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level})), closeLog, nil
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level})), file, closeLog, nil
 }
 
 // openLogFile opens the log file at path for appending, creating it and its
