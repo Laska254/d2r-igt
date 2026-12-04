@@ -36,16 +36,18 @@ func namedCopy(t *testing.T, src, name string) string {
 	return dst
 }
 
-// start runs cmd and returns a channel closed once it has exited (and been reaped).
-func start(t *testing.T, cmd *exec.Cmd) <-chan struct{} {
+// start runs cmd and reaps it once it exits; the cleanup kills it and waits for the reaper.
+func start(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() }) // best-effort: it may be gone already
-	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }() // exit status is irrelevant: we killed it
-	return exited
+	reaped := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(reaped) }() // exit status is irrelevant: we killed it
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill() // best-effort: it may be gone already
+		<-reaped
+	})
 }
 
 func writePid(t *testing.T, path string, content string) {
@@ -97,7 +99,7 @@ func TestReleaseKeepsPidFileOfAnotherInstance(t *testing.T) {
 func TestTakeoverReplacesRunningD2RIGT(t *testing.T) {
 	dir := t.TempDir()
 	old := exec.Command(namedCopy(t, "sleep", "d2r-igt"), "60")
-	exited := start(t, old)
+	start(t, old)
 	pidPath := filepath.Join(dir, "pid")
 	writePid(t, pidPath, strconv.Itoa(old.Process.Pid)+"\n")
 
@@ -107,9 +109,7 @@ func TestTakeoverReplacesRunningD2RIGT(t *testing.T) {
 	}
 	defer release()
 
-	select {
-	case <-exited:
-	default:
+	if !exited(old.Process.Pid) {
 		t.Fatal("Takeover returned while the previous d2r-igt still runs")
 	}
 	if got := readPid(t, pidPath); got != strconv.Itoa(os.Getpid()) {
@@ -241,13 +241,12 @@ func TestIsD2RIGTChecksProcessName(t *testing.T) {
 
 func TestStopTermsProcessAndWaitsForIt(t *testing.T) {
 	cmd := exec.Command("sleep", "60")
-	exited := start(t, cmd)
+	start(t, cmd)
 	if err := stop(cmd.Process.Pid, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-exited:
-	default:
+	// Reaped or zombie: cmd.Wait may not have returned yet.
+	if !exited(cmd.Process.Pid) {
 		t.Fatal("stop returned before the process was gone")
 	}
 }
@@ -259,7 +258,7 @@ func TestStopKillsProcessThatIgnoresTerm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exited := start(t, cmd)
+	start(t, cmd)
 	buf := make([]byte, 6)
 	if _, err := io.ReadFull(out, buf); err != nil { // the trap is installed
 		t.Fatal(err)
@@ -267,9 +266,7 @@ func TestStopKillsProcessThatIgnoresTerm(t *testing.T) {
 	if err := stop(cmd.Process.Pid, 200*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-exited:
-	default:
+	if !exited(cmd.Process.Pid) {
 		t.Fatal("process that ignores SIGTERM survived stop")
 	}
 }
