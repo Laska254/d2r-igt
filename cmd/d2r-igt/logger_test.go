@@ -18,7 +18,7 @@ func TestNewLoggerAppendsToAnExistingLogFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	log, closeLog, err := newLogger(path, false, io.Discard)
+	log, _, closeLog, err := newLogger(path, false, io.Discard)
 	if err != nil {
 		t.Fatalf("newLogger: %v", err)
 	}

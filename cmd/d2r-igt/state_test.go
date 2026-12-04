@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -140,11 +141,15 @@ func TestRunWithoutStateWritesNoFile(t *testing.T) {
 	returnsWithin(t, "runWith", func() {
 		runWith([]string{"-lso", "", "-livesplit", "", "-state", ""}, &stdout, &stderr, open)
 	})
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		var names []string
-		for _, e := range entries {
-			names = append(names, e.Name())
+	// The run's folder stays (the pid file lived in it); no file is left.
+	var files []string
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, path)
 		}
-		t.Errorf("runtime dir holds %s, want nothing", strings.Join(names, ", "))
+		return nil
+	})
+	if len(files) != 0 {
+		t.Errorf("runtime dir holds %s, want no file", strings.Join(files, ", "))
 	}
 }
