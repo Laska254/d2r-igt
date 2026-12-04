@@ -194,13 +194,18 @@ func TestWatchRetriesAfterAnOpenError(t *testing.T) {
 // Closing and reopening the game needs no restart. A Game Window that is
 // gone first shows up as a failed Check; the Refresh on the next Check fails
 // too, so the window is closed and the loop opens the new one. A Loading
-// Screen that the lost window showed stays until a Check on the new one ends
-// it.
+// Screen that the lost window showed stays through the restart's Loading
+// Screens until play after the Loading Screen that follows the character
+// screen ends it.
 func TestWatchReopensALostGameWindow(t *testing.T) {
 	shots := loadFrames(t)
-	playing, loading := step{shot: shots.playing}, step{shot: shots.loading}
+	picture, err := loadScreenshot(menuShot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
 	first := newFakeWindow(playing, loading, step{shot: shots.loading, lost: true})
-	second := newFakeWindow(loading, loading, playing)
+	second := newFakeWindow(loading, playing, loading, menu, loading, playing)
 	opener := &fakeOpener{results: []openResult{{window: first}, {err: capture.ErrNotFound}, {window: second}}}
 	run := startWatch(t, testConfig(), opener)
 
@@ -225,6 +230,206 @@ func TestWatchReopensALostGameWindow(t *testing.T) {
 	}
 	if got := run.log.count("found the Game Window"); got != 2 {
 		t.Errorf("%d lines %q, want 2; log:\n%s", got, "found the Game Window", run.log.String())
+	}
+}
+
+// A Game Window lost while playing pauses Game Time at once, before the loop
+// goes back to opening it, and stays paused through the restart's Loading
+// Screens until a Check finds one after the character screen, which the loop
+// passes on though -menu-pause is off; play alone does not resume it.
+func TestWatchLostWhilePlayingPausesUntilALoadingScreen(t *testing.T) {
+	shots := loadFrames(t)
+	picture, err := loadScreenshot(menuShot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
+	gone := step{shot: shots.playing, lost: true}
+	tests := []struct {
+		name   string
+		second []step
+		want   []bool
+	}{
+		{"reopens playing", []step{playing, playing, playing}, []bool{true}},
+		{"reopens playing, then the start-up Loading Screen and play", []step{playing, loading, playing}, []bool{true}},
+		{"start-up, title, a key press's Loading Screen, play", []step{loading, playing, loading, playing}, []bool{true}},
+		{"restart, the character screen, the rejoin's, play", []step{loading, playing, loading, menu, menu, loading, playing}, []bool{true, false}},
+		{"reopens on the character screen, then the rejoin's", []step{menu, loading, playing}, []bool{true, false}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			first := newFakeWindow(playing, playing, gone)
+			second := newFakeWindow(tc.second...)
+			// The Game Window stays missing for a few retries, so the pause
+			// is seen before the reopen.
+			opener := &fakeOpener{results: []openResult{
+				{window: first}, {err: capture.ErrNotFound}, {err: capture.ErrNotFound}, {window: second},
+			}}
+			run := startWatch(t, testConfig(), opener)
+
+			run.waitDone(second)
+			run.stop()
+
+			if got := run.sink.calls(); !slices.Equal(got, tc.want) {
+				t.Errorf("Sink told %v, want %v; log:\n%s", got, tc.want, run.log.String())
+			}
+			if got := run.log.count("Game Window lost: Game Time paused"); got != 1 {
+				t.Errorf("%d lines %q, want 1; log:\n%s", got, "Game Window lost: Game Time paused", run.log.String())
+			}
+			if got, want := run.log.count("character screen seen"), len(tc.want)-1; got != want {
+				t.Errorf("%d lines %q, want %d; log:\n%s", got, "character screen seen", want, run.log.String())
+			}
+		})
+	}
+}
+
+// The pause is sent when the loss is noticed, not when the window reopens:
+// the Game Window never comes back here.
+func TestWatchPausesAtTheLossNotAtTheReopen(t *testing.T) {
+	shots := loadFrames(t)
+	playing := step{shot: shots.playing}
+	first := newFakeWindow(playing, step{shot: shots.playing, lost: true})
+	run := startWatch(t, testConfig(), &fakeOpener{results: []openResult{{window: first}}})
+
+	run.waitDone(first)
+	run.log.waitFor(t, "waiting for the Game Window")
+	run.stop()
+
+	if got, want := run.sink.calls(), []bool{true}; !slices.Equal(got, want) {
+		t.Errorf("Sink told %v, want %v; log:\n%s", got, want, run.log.String())
+	}
+}
+
+// Lost on a Loading Screen: Game Time is already paused, so the loss sends
+// nothing more, and only play after the Loading Screen that follows the
+// character screen resumes it.
+func TestWatchLostOnALoadingScreenSendsNoSecondPause(t *testing.T) {
+	shots := loadFrames(t)
+	picture, err := loadScreenshot(menuShot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
+	tests := []struct {
+		name   string
+		second []step
+		want   []bool
+	}{
+		{"play alone", []step{playing, playing, playing}, []bool{true}},
+		{"the restart's Loading Screens then play", []step{loading, playing, loading, playing}, []bool{true}},
+		{"restart, the character screen, a Loading Screen then play", []step{loading, playing, loading, menu, loading, playing}, []bool{true, false}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			first := newFakeWindow(playing, loading, step{shot: shots.loading, lost: true})
+			second := newFakeWindow(tc.second...)
+			opener := &fakeOpener{results: []openResult{{window: first}, {err: capture.ErrNotFound}, {window: second}}}
+			run := startWatch(t, testConfig(), opener)
+
+			run.waitDone(second)
+			run.stop()
+
+			if got := run.sink.calls(); !slices.Equal(got, tc.want) {
+				t.Errorf("Sink told %v, want %v; log:\n%s", got, tc.want, run.log.String())
+			}
+		})
+	}
+}
+
+// Failed Checks that end without a loss (a minimised window, a Display Mode
+// switch) are no loss: nothing is sent.
+func TestWatchFailedChecksWithoutALossSendNothing(t *testing.T) {
+	shots := loadFrames(t)
+	playing := step{shot: shots.playing}
+	failed := step{shot: shots.playing, fail: true}
+	window := newFakeWindow(playing, failed, failed, failed, failed, playing, playing)
+	run := startWatch(t, testConfig(), &fakeOpener{results: []openResult{{window: window}}})
+
+	run.waitDone(window)
+	run.stop()
+
+	if got := run.sink.calls(); len(got) != 0 {
+		t.Errorf("Sink told %v, want nothing; log:\n%s", got, run.log.String())
+	}
+	if got := run.log.count("Game Window lost"); got != 0 {
+		t.Errorf("%d lines %q, want 0; log:\n%s", got, "Game Window lost", run.log.String())
+	}
+}
+
+// Lost while playing, the reopened window shows a Menu: play after it does
+// not resume Game Time, the restart's Loading Screen, a Menu, a Loading
+// Screen then play does. One pause at the loss.
+func TestWatchLostWhilePlayingStaysPausedThroughAMenu(t *testing.T) {
+	shots := loadFrames(t)
+	picture, err := loadScreenshot(menuShot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
+	tests := []struct {
+		name   string
+		second []step
+		want   []bool
+	}{
+		{"a Menu then play", []step{menu, menu, playing, playing}, []bool{true}},
+		{"start-up, a Menu, a Loading Screen, play", []step{loading, playing, menu, menu, loading, playing}, []bool{true, false}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			first := newFakeWindow(playing, playing, step{shot: shots.playing, lost: true})
+			second := newFakeWindow(tc.second...)
+			opener := &fakeOpener{results: []openResult{{window: first}, {err: capture.ErrNotFound}, {window: second}}}
+			cfg := testConfig()
+			cfg.menuPause = true
+			run := startWatch(t, cfg, opener)
+
+			run.waitDone(second)
+			run.stop()
+
+			if got := run.sink.calls(); !slices.Equal(got, tc.want) {
+				t.Errorf("Sink told %v, want %v; log:\n%s", got, tc.want, run.log.String())
+			}
+			if got := run.log.count("Game Window lost: Game Time paused"); got != 1 {
+				t.Errorf("%d lines %q, want 1; log:\n%s", got, "Game Window lost: Game Time paused", run.log.String())
+			}
+		})
+	}
+}
+
+// Lost while a Menu already paused Game Time: no second pause, and play alone
+// after the reopen does not resume it; play after the Loading Screen that
+// follows the character screen does.
+func TestWatchLostInAMenuSendsNoSecondPause(t *testing.T) {
+	shots := loadFrames(t)
+	picture, err := loadScreenshot(menuShot, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	playing, loading, menu := step{shot: shots.playing}, step{shot: shots.loading}, step{shot: picture}
+	tests := []struct {
+		name   string
+		second []step
+		want   []bool
+	}{
+		{"play alone", []step{menu, playing, playing}, []bool{true}},
+		{"start-up, a Menu, a Loading Screen then play", []step{loading, playing, menu, loading, playing}, []bool{true, false}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			first := newFakeWindow(playing, menu, step{shot: picture, lost: true})
+			second := newFakeWindow(tc.second...)
+			opener := &fakeOpener{results: []openResult{{window: first}, {err: capture.ErrNotFound}, {window: second}}}
+			cfg := testConfig()
+			cfg.menuPause = true
+			run := startWatch(t, cfg, opener)
+
+			run.waitDone(second)
+			run.stop()
+
+			if got := run.sink.calls(); !slices.Equal(got, tc.want) {
+				t.Errorf("Sink told %v, want %v; log:\n%s", got, tc.want, run.log.String())
+			}
+		})
 	}
 }
 
