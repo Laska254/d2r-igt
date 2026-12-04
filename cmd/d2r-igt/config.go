@@ -117,6 +117,8 @@ func newFlagSet(stderr io.Writer, logPath, logUsage string) (*config, *flag.Flag
 	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
 	fs.BoolVar(&cfg.menuPause, "menu-pause", false, "pause Game Time on the character screen after save & exit")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
+	fs.StringVar(&cfg.phone, "phone", "", "address the Phone View is served on, such as :16841 (empty = off)")
+	fs.StringVar(&cfg.obsSource, "obs-source", "", "OBS source the Phone View shows (default: the first LiveSplit One source)")
 	return cfg, fs
 }
 

@@ -98,6 +98,15 @@ func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func(
 	if ls := startLiveSplit(ctx, log, cfg.livesplit); ls != nil {
 		sinks = append(sinks, ls)
 	}
+	waitPhoneView, err := startPhoneView(ctx, log, cfg, net.InterfaceAddrs)
+	if err != nil {
+		return fail(log, stderr, launch, err)
+	}
+	// Stop the Phone View and wait for it before the log closes.
+	defer func() {
+		stop()
+		waitPhoneView()
+	}()
 	track := tracker.New(log, true, sinks...)
 	waitAutoStart := startAutoStart(ctx, log, cfg, homeDir(log), track)
 	// Stop the Watchers and wait for them before the log closes.
