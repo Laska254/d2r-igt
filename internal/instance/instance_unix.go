@@ -43,10 +43,33 @@ func stop(pid int, timeout time.Duration) error {
 // sendSignal is syscall.Kill, replaceable in tests.
 var sendSignal = func(pid int, sig syscall.Signal) error { return syscall.Kill(pid, sig) }
 
-// exited reports whether pid no longer exists. Only ESRCH means that: EPERM
-// means the process is still there but belongs to someone else.
+// exited reports whether pid no longer runs. ESRCH means it is gone; EPERM
+// means it is there but belongs to someone else. A process that has exited but
+// whose parent has not reaped it yet (a zombie) still answers signal 0, so it
+// counts as gone too: nothing is left to stop.
 func exited(pid int) bool {
-	return errors.Is(sendSignal(pid, 0), syscall.ESRCH)
+	if errors.Is(sendSignal(pid, 0), syscall.ESRCH) {
+		return true
+	}
+	return isZombie(pid)
+}
+
+// isZombie reports whether /proc/<pid>/stat says pid has exited (state Z) or
+// is dead (X). An unreadable or garbled stat counts as not a zombie.
+func isZombie(pid int) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	return err == nil && zombieState(string(stat))
+}
+
+// zombieState parses a /proc/<pid>/stat line: "pid (comm) S ...". The comm may
+// contain spaces and parentheses, so the state is the field after the last ')'.
+func zombieState(stat string) bool {
+	i := strings.LastIndexByte(stat, ')')
+	if i < 0 {
+		return false
+	}
+	fields := strings.Fields(stat[i+1:])
+	return len(fields) > 0 && (fields[0] == "Z" || fields[0] == "X")
 }
 
 // waitGone polls until pid no longer exists or timeout passes.

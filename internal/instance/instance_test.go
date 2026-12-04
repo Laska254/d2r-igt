@@ -185,7 +185,10 @@ func TestTakeoverFailsWhenPreviousInstanceCannotBeStopped(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits the full 5 s grace period")
 	}
-	// Never reaped, the killed child stays a zombie: signal 0 still succeeds.
+	// Signals are swallowed, so the process really keeps running.
+	oldSignal := sendSignal
+	sendSignal = func(int, syscall.Signal) error { return nil }
+	t.Cleanup(func() { sendSignal = oldSignal })
 	old := exec.Command(namedCopy(t, "sleep", "d2r-igt"), "60")
 	if err := old.Start(); err != nil {
 		t.Fatal(err)
@@ -283,7 +286,10 @@ func TestStopReportsProcessThatStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	// Not reaped: it stays a zombie after SIGKILL, so signal 0 keeps working.
+	// Signals are swallowed, so the process really keeps running.
+	oldSignal := sendSignal
+	sendSignal = func(int, syscall.Signal) error { return nil }
+	t.Cleanup(func() { sendSignal = oldSignal })
 	if err := stop(cmd.Process.Pid, 200*time.Millisecond); err == nil {
 		t.Fatal("want an error for a process that is still there after SIGKILL")
 	}
