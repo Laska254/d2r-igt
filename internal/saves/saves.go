@@ -94,6 +94,10 @@ type Watcher struct {
 	Interval time.Duration
 	// Log gets one warning per streak of failed listings.
 	Log *slog.Logger
+	// OnOnline, when set, gets the names (digits cut off) of new Online
+	// Characters instead of the onNew passed to Run, which then gets Offline
+	// Characters only. When nil, onNew gets both kinds.
+	OnOnline func(name string)
 }
 
 // Run lists Dir every Interval until ctx ends and calls onNew with the name

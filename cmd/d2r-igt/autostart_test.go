@@ -123,7 +123,9 @@ func TestStartAutoStartOffStartsNothing(t *testing.T) {
 	}
 }
 
-func TestStartAutoStartIgnoresOnlineCharacters(t *testing.T) {
+// A .ctlo name without digits is not an Online Character's creation, so it
+// never starts a Run.
+func TestStartAutoStartIgnoresACtloWithoutDigits(t *testing.T) {
 	dir := t.TempDir()
 	sink := &autoSink{starts: make(chan bool, 10)}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -136,7 +138,7 @@ func TestStartAutoStartIgnoresOnlineCharacters(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	select {
 	case <-sink.starts:
-		t.Fatal("an Online Character started a Run")
+		t.Fatal("a .ctlo without digits started a Run")
 	default:
 	}
 }
@@ -233,5 +235,37 @@ func TestAutoStartEndToEndWithLiveSplitOne(t *testing.T) {
 	track.Observe(time.Now(), tracker.Playing)
 	if got := read(); !strings.Contains(got, "resumeGameTime") {
 		t.Errorf("message = %s, want resumeGameTime", got)
+	}
+}
+
+// An Online Character's creation leads to the lobby: the Run starts at the
+// Loading Screen after the Play click, however long after, and not before.
+func TestStartAutoStartOnlineCharacterStartsTheRunAtTheNextLoadingScreen(t *testing.T) {
+	dir := t.TempDir()
+	sink := &autoSink{starts: make(chan bool, 10)}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	track := tracker.New(log, true, sink)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	startAutoStart(ctx, log, autoConfig(dir), t.TempDir(), track)
+	primeSaves(t, sink, dir)
+	touchSave(t, dir, "test225105533.keyo")
+	touchSave(t, dir, "test225105533.ctlo")
+	// Time in the lobby: Checks that see no Loading Screen start nothing.
+	time.Sleep(200 * time.Millisecond)
+	track.Observe(time.Now(), tracker.Playing)
+	select {
+	case <-sink.starts:
+		t.Fatal("the Run started before the Loading Screen after the Play click")
+	case <-time.After(100 * time.Millisecond):
+	}
+	track.Observe(time.Now(), tracker.LoadingScreen)
+	select {
+	case paused := <-sink.starts:
+		if !paused {
+			t.Error("Run started with Game Time running, want paused")
+		}
+	case <-time.After(waitTimeout):
+		t.Fatal("no Run started at the Loading Screen")
 	}
 }

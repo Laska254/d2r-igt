@@ -178,3 +178,11 @@ func (tracker *Tracker) StartRun(now time.Time, character string) {
 		tracker.holdUntil = now.Add(StartHold)
 	}
 }
+
+// Arm notes that an Online Character was created at now. Its creation leads
+// to the lobby, not into the game: no Run starts yet. The Run starts, with
+// Game Time paused, at the first Loading Screen that Observe sees after Arm
+// (the one after the Play click), so lobby time never counts. In Real Time
+// mode Checks are ignored, so the Run starts at once. Arm again before that
+// Loading Screen changes nothing; StartRun cancels it.
+func (tracker *Tracker) Arm(now time.Time, character string) {}
