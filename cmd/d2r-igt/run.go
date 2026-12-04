@@ -32,7 +32,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 // runWith is run with the opener of the Game Window given: it stops with exit
 // code 1 as soon as open reports capture.ErrUnsupported.
 func runWith(args []string, stdout, stderr io.Writer, open opener) int {
-	cfg, err := parseFlags(args, stderr)
+	return runCommand(args, stdout, stderr, open, os.Getppid, parentPollEvery)
+}
+
+// runCommand is runWith with the launch seams (see launch.go).
+func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func() int, pollEvery time.Duration) int {
+	launch := len(args) > 0 && args[0] == "launch"
+	var cfg config
+	var game []string
+	var err error
+	if launch {
+		cfg, game, err = parseLaunchFlags(args[1:], stderr)
+	} else {
+		cfg, err = parseFlags(args, stderr)
+	}
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -43,7 +56,7 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 		fmt.Fprintln(stdout, "d2r-igt", version)
 		return 0
 	}
-	log, closeLog, err := newLogger(cfg.logPath, cfg.verbose, stderr)
+	log, logOut, closeLog, err := newLogger(cfg.logPath, cfg.verbose, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "d2r-igt:", err)
 		return 1
@@ -53,6 +66,17 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("d2r-igt started", "version", version)
+	parent := ppid() // before takeOver, which can take seconds
+	release, err := takeOver(log)
+	if err != nil {
+		return fail(log, stderr, launch, err)
+	}
+	defer release()
+	if launch {
+		var endLaunch func()
+		ctx, endLaunch = beginLaunch(ctx, log, logOut, cfg.title, game, open, parent, ppid, pollEvery)
+		defer endLaunch()
+	}
 	var sinks []tracker.Sink
 	sf, waitState := startStateFile(ctx, log, cfg.state)
 	// Cancelling first lets the state file writer finish and remove the file,
@@ -66,8 +90,7 @@ func runWith(args []string, stdout, stderr io.Writer, open opener) int {
 	}
 	lso, err := startLiveSplitOne(ctx, log, cfg.lso)
 	if err != nil {
-		fmt.Fprintln(stderr, "d2r-igt:", err)
-		return 1
+		return fail(log, stderr, launch, err)
 	}
 	if lso != nil {
 		sinks = append(sinks, lso)

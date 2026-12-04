@@ -149,7 +149,7 @@ func TestParseFlagsRejectsBadValues(t *testing.T) {
 
 func TestNewLoggerWritesToStderrByDefault(t *testing.T) {
 	var stderr bytes.Buffer
-	log, closeLog, err := newLogger("", false, &stderr)
+	log, _, closeLog, err := newLogger("", false, &stderr)
 	if err != nil || log == nil || closeLog == nil {
 		t.Fatalf("newLogger = %v, %v, %v; want a logger, a close func and no error", log, closeLog != nil, err)
 	}
@@ -166,7 +166,7 @@ func TestNewLoggerWritesToStderrByDefault(t *testing.T) {
 }
 
 func TestNewLoggerVerboseLogsDebug(t *testing.T) {
-	log, closeLog, err := newLogger("", true, &bytes.Buffer{})
+	log, _, closeLog, err := newLogger("", true, &bytes.Buffer{})
 	if err != nil || log == nil || closeLog == nil {
 		t.Fatalf("newLogger = %v, %v, %v; want a logger, a close func and no error", log, closeLog != nil, err)
 	}
@@ -181,7 +181,7 @@ func TestNewLoggerVerboseLogsDebug(t *testing.T) {
 func TestNewLoggerWritesToTheLogFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "logs", "d2r-igt.log")
 	var stderr bytes.Buffer
-	log, closeLog, err := newLogger(path, false, &stderr)
+	log, _, closeLog, err := newLogger(path, false, &stderr)
 	if err != nil || log == nil || closeLog == nil {
 		t.Fatalf("newLogger = %v, %v, %v; want a logger, a close func and no error", log, closeLog != nil, err)
 	}
@@ -212,7 +212,7 @@ func TestNewLoggerFailsWhenTheLogCannotBeCreated(t *testing.T) {
 	}
 	for name, path := range tests {
 		t.Run(name, func(t *testing.T) {
-			if _, _, err := newLogger(path, false, &bytes.Buffer{}); err == nil {
+			if _, _, _, err := newLogger(path, false, &bytes.Buffer{}); err == nil {
 				t.Errorf("newLogger(%q) error = nil, want an error", path)
 			}
 		})
