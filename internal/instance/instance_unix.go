@@ -11,12 +11,14 @@ import (
 	"time"
 )
 
-// isD2RIGT reports whether pid is a running process named d2r-igt (by
-// /proc/<pid>/comm), so a stale record never makes us signal a process that
-// reused the pid.
+// isD2RIGT reports whether pid is a running process whose name
+// (/proc/<pid>/comm) starts with d2r-igt, so a stale record never makes us
+// signal a process that reused the pid. A prefix, because release assets and
+// renamed builds (d2r-igt-linux-amd64, d2r-igt-15) show up in comm truncated
+// to 15 characters or with a suffix.
 func isD2RIGT(pid int) bool {
 	comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
-	return err == nil && strings.TrimSpace(string(comm)) == "d2r-igt"
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(comm)), "d2r-igt")
 }
 
 // stop sends pid SIGTERM, waits up to timeout for it to be gone, then sends

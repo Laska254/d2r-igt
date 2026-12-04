@@ -215,7 +215,9 @@ func TestIsD2RIGTChecksProcessName(t *testing.T) {
 	}{
 		{"d2r-igt", "d2r-igt", true},
 		{"other name", "sleep", false},
-		{"longer name", "d2r-igt-wrapper", false},
+		{"release asset, comm truncated to 15 chars", "d2r-igt-linux-a", true},
+		{"renamed build", "d2r-igt-15", true},
+		{"other name containing it", "my-d2r-igt", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
