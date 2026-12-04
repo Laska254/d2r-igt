@@ -177,10 +177,11 @@ func startStateFile(ctx context.Context, log *slog.Logger, path string) (sf *tim
 
 // startAutoStart starts one saves.Watcher per Save Folder (cfg.saveDirs(home)),
 // each polling every cfg.saveEvery until ctx is done. Every new Offline
-// Character calls track.StartRun with the current time and its name. It does
-// nothing when cfg.autostart is false or there is no Save Folder; with none,
-// it says so in the log. The function it returns waits until every Watcher has
-// returned, which they do once ctx is done.
+// Character calls track.StartRun, and every new Online Character track.Arm,
+// with the current time and its name. It does nothing when cfg.autostart is
+// false or there is no Save Folder; with none, it says so in the log. The
+// function it returns waits until every Watcher has returned, which they do
+// once ctx is done.
 func startAutoStart(ctx context.Context, log *slog.Logger, cfg config, home string, track *tracker.Tracker) (wait func()) {
 	var wg sync.WaitGroup
 	wait = wg.Wait
@@ -193,8 +194,11 @@ func startAutoStart(ctx context.Context, log *slog.Logger, cfg config, home stri
 		return wait
 	}
 	for _, dir := range dirs {
-		w := &saves.Watcher{Dir: dir, Interval: cfg.saveEvery, Log: log}
-		log.Info("watching the Save Folder for new Offline Characters", "dir", dir)
+		w := &saves.Watcher{
+			Dir: dir, Interval: cfg.saveEvery, Log: log,
+			OnOnline: func(name string) { track.Arm(time.Now(), name) },
+		}
+		log.Info("watching the Save Folder for new Offline and Online Characters", "dir", dir)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

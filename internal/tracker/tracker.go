@@ -52,13 +52,13 @@ const (
 	afterMenu
 )
 
-// Tracker turns Checks and new Offline Characters into commands for its
+// Tracker turns Checks and new characters into commands for its
 // Sinks. It is meant to live as long as d2r-igt runs, so it outlives the
 // Game Window closing and reopening: after a loss Game Time stays paused
 // until a Check finds a Loading Screen after the character screen. A
 // Tracker is safe for concurrent use:
-// Observe is called by the loop that owns the Checks while StartRun is called
-// by the Save Folder watchers.
+// Observe is called by the loop that owns the Checks while StartRun and Arm
+// are called by the Save Folder watchers.
 type Tracker struct {
 	mu           sync.Mutex
 	log          *slog.Logger
@@ -73,6 +73,9 @@ type Tracker struct {
 	// wait is set by a loss of the Game Window: Game Time stays paused
 	// until a Check finds a Loading Screen after the character screen.
 	wait wait
+	// armed is the Online Character whose creation Arm noted, until the
+	// Run starts; empty when no Run is armed.
+	armed string
 }
 
 // New returns a Tracker that has seen no Loading Screen yet. With
@@ -85,12 +88,15 @@ func New(log *slog.Logger, gameTimeMode bool, sinks ...Sink) *Tracker {
 // Observe records a Check made at now that saw screen and tells the Sinks
 // when it changes whether Game Time is paused: it is on a Loading Screen or
 // a Menu, and resumes on play. Going from a Menu to a Loading Screen sends
-// nothing.
+// nothing. A Loading Screen that counts also starts the Run that Arm armed.
 func (tracker *Tracker) Observe(now time.Time, screen Screen) {
 	paused := screen == LoadingScreen || screen == Menu
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
-	if !tracker.gameTimeMode || now.Before(tracker.holdUntil) {
+	// The hold keeps an early Check from resuming Game Time. A Loading
+	// Screen cannot, so it still starts an armed Run.
+	startsArmed := tracker.armed != "" && screen == LoadingScreen
+	if !tracker.gameTimeMode || (now.Before(tracker.holdUntil) && !startsArmed) {
 		return
 	}
 	if tracker.wait != notWaiting && !tracker.waitEnds(screen) {
@@ -98,6 +104,10 @@ func (tracker *Tracker) Observe(now time.Time, screen Screen) {
 	}
 	before := tracker.last
 	tracker.last = screen
+	if startsArmed {
+		tracker.startRun("Loading Screen after a new Online Character: starting a new Run", tracker.armed)
+		return
+	}
 	if paused == tracker.paused {
 		return
 	}
@@ -144,7 +154,8 @@ func screenName(screen Screen) string {
 // Screen after the character screen (the rejoin's): the restarted D2R's
 // Loading Screens before it do not count. After that the usual rules apply
 // (play resumes it, a Menu keeps it paused). A new Run (StartRun) ends the
-// wait. In Real Time mode it does nothing.
+// wait; a Run armed by Arm stays armed and starts at the Loading Screen that
+// ends the wait. In Real Time mode it does nothing.
 func (tracker *Tracker) WindowLost(now time.Time) {
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
@@ -164,25 +175,49 @@ func (tracker *Tracker) WindowLost(now time.Time) {
 
 // StartRun starts a new Run on every Sink for an Offline Character created
 // at now. In Game Time mode Game Time starts paused, and Checks are ignored
-// until StartHold has passed.
+// until StartHold has passed. A Run armed by Arm is cancelled.
 func (tracker *Tracker) StartRun(now time.Time, character string) {
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
-	tracker.log.Info("new Offline Character: starting a new Run", "character", character)
-	for _, sink := range tracker.sinks {
-		sink.StartRun(tracker.gameTimeMode)
-	}
+	tracker.startRun("new Offline Character: starting a new Run", character)
 	if tracker.gameTimeMode {
-		tracker.paused = true
-		tracker.wait = notWaiting
 		tracker.holdUntil = now.Add(StartHold)
 	}
 }
 
-// Arm notes that an Online Character was created at now. Its creation leads
-// to the lobby, not into the game: no Run starts yet. The Run starts, with
-// Game Time paused, at the first Loading Screen that Observe sees after Arm
-// (the one after the Play click), so lobby time never counts. In Real Time
-// mode Checks are ignored, so the Run starts at once. Arm again before that
-// Loading Screen changes nothing; StartRun cancels it.
-func (tracker *Tracker) Arm(now time.Time, character string) {}
+// Arm notes that an Online Character was created. Its creation leads to the
+// lobby, not into the game: no Run starts yet. The Run starts, with Game Time
+// paused, at the first Loading Screen that Observe counts after Arm (the one
+// after the Play click), so lobby time never counts. After a loss of the Game
+// Window, the creation shows that the restarted game reached the character
+// screen. Arm again before that Loading Screen still starts one Run; StartRun
+// cancels it. In Real Time mode Checks are ignored, so the Run starts at once.
+func (tracker *Tracker) Arm(_ time.Time, character string) {
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	if !tracker.gameTimeMode {
+		tracker.startRun("new Online Character: starting a new Run", character)
+		return
+	}
+	// Characters are created from the character screen, found or not.
+	if tracker.wait == beforeMenu {
+		tracker.wait = afterMenu
+	}
+	tracker.armed = character
+	tracker.log.Info("new Online Character: the next Loading Screen starts a new Run", "character", character)
+}
+
+// startRun logs message and starts a new Run on every Sink, with Game Time
+// paused in Game Time mode. It ends the wait for the rejoin and any armed
+// Run. The caller holds mu.
+func (tracker *Tracker) startRun(message, character string) {
+	tracker.log.Info(message, "character", character)
+	for _, sink := range tracker.sinks {
+		sink.StartRun(tracker.gameTimeMode)
+	}
+	tracker.armed = ""
+	if tracker.gameTimeMode {
+		tracker.paused = true
+		tracker.wait = notWaiting
+	}
+}

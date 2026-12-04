@@ -1,3 +1,5 @@
 # d2r-igt documentation
 
-Guides are added here as features land.
+- [Auto Start](auto-start.md): a new character starts a new Run.
+
+More guides are added here as features land.

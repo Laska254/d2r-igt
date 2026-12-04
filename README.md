@@ -2,7 +2,7 @@
 
 Load Removal and Auto Start for Diablo II: Resurrected speedruns. `d2r-igt`
 watches the Game Window, pauses Game Time during every Loading Screen, and
-starts a new Run when you create an Offline Character. Optionally
+starts a new Run when you create a character. Optionally
 (`-menu-pause`, off by default) it also pauses Game Time on the character
 screen after save & exit. If the game crashes or is closed, Game Time stays
 paused until the next Loading Screen after you rejoin. It works with every
