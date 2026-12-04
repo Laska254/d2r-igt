@@ -60,6 +60,12 @@ type config struct {
 	// menuPause is -menu-pause: Game Time pauses on the character screen
 	// after save & exit. Off, a Menu is treated as play.
 	menuPause bool
+	// phone is -phone: the address the Phone View is served on; empty
+	// disables it.
+	phone string
+	// obsSource is -obs-source: the OBS source the Phone View shows; empty
+	// means the first LiveSplit One source.
+	obsSource string
 	// saveEvery is the time between two listings of a Save Folder. It is
 	// not a flag: parseFlags sets it to defaultSaveEvery.
 	saveEvery time.Duration
