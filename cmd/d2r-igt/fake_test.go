@@ -352,16 +352,20 @@ type loopRun struct {
 	returned chan struct{}
 }
 
+// startWatch runs watch as runCommand does: with cfg.saveFrames set, the
+// test opens the frame dump there first, hands it to watch and closes it
+// once watch has returned (the caller owns the dump, see openTestDump).
 func startWatch(t *testing.T, cfg config, opener *fakeOpener) *loopRun {
 	t.Helper()
 	run := &loopRun{t: t, log: &syncBuffer{}, sink: &fakeSink{}, returned: make(chan struct{})}
 	log := slog.New(slog.NewTextHandler(run.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	track := tracker.New(log, true, run.sink)
+	dump := openTestDump(t, cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
 	go func() {
 		defer close(run.returned)
-		watch(ctx, log, cfg, opener.open, track)
+		watch(ctx, log, cfg, opener.open, track, dump)
 	}()
 	t.Cleanup(func() {
 		cancel()

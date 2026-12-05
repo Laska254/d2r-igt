@@ -60,6 +60,12 @@ type config struct {
 	// menuPause is -menu-pause: Game Time pauses on the character screen
 	// after save & exit. Off, a Menu is treated as play.
 	menuPause bool
+	// saveFrames is -save-frames: the folder each Check is also recorded
+	// into (see frameDump); empty is off.
+	saveFrames string
+	// replayFrames is -replay-frames: replay the frame dump in this folder
+	// and exit instead of watching the game; empty is off.
+	replayFrames string
 	// saveEvery is the time between two listings of a Save Folder. It is
 	// not a flag: parseFlags sets it to defaultSaveEvery.
 	saveEvery time.Duration

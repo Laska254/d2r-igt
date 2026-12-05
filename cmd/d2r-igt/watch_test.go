@@ -617,7 +617,7 @@ func TestWatchStopsOnUnsupportedCapture(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	go func() { done <- watch(ctx, log, cfg, opener.open, tracker.New(log, true)) }()
+	go func() { done <- watch(ctx, log, cfg, opener.open, tracker.New(log, true), nil) }()
 	var err error
 	select {
 	case err = <-done:
@@ -651,7 +651,7 @@ func TestWatchStopsOnUnsupportedAfterRetries(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	go func() { done <- watch(ctx, log, testConfig(), opener.open, tracker.New(log, true)) }()
+	go func() { done <- watch(ctx, log, testConfig(), opener.open, tracker.New(log, true), nil) }()
 	select {
 	case err := <-done:
 		if !errors.Is(err, capture.ErrUnsupported) {
@@ -671,7 +671,7 @@ func TestWatchReturnsNilWhenItsContextEnds(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&syncBuffer{}, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- watch(ctx, log, testConfig(), opener.open, tracker.New(log, true)) }()
+	go func() { done <- watch(ctx, log, testConfig(), opener.open, tracker.New(log, true), nil) }()
 	cancel()
 	select {
 	case err := <-done:
