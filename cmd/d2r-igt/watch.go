@@ -31,10 +31,13 @@ type opener func(title string) (capture.Window, error)
 // Check cost is logged that often. The open window is closed when watch
 // returns.
 //
+// With a dump, each Check reads the whole frame instead and is recorded in it
+// (see checkLoop.look); closing the dump is left to the caller.
+//
 // watch returns nil when ctx ends, and the error wrapping
-// capture.ErrUnsupported when open reports it: no retry can help then.
-func watch(ctx context.Context, log *slog.Logger, cfg config, open opener, track *tracker.Tracker) error {
-	loop := &checkLoop{log: log, cfg: cfg, track: track, stats: checkStats{every: cfg.stats, from: time.Now()}}
+// capture.ErrUnsupported when open reports it (no retry can help then).
+func watch(ctx context.Context, log *slog.Logger, cfg config, open opener, track *tracker.Tracker, dump *frameDump) error {
+	loop := &checkLoop{log: log, cfg: cfg, track: track, dump: dump, stats: checkStats{every: cfg.stats, from: time.Now()}}
 	for {
 		window, err := openWindow(ctx, log, cfg, open)
 		if err != nil || window == nil {
@@ -94,14 +97,19 @@ func openWindow(ctx context.Context, log *slog.Logger, cfg config, open opener) 
 }
 
 // checkLoop holds what outlives one Game Window (how many Checks in a row
-// have failed, and the Check cost) and when the open window's size needs a
-// refresh.
+// have failed, the Check cost and the frame dump) and when the open window's
+// size needs a refresh.
 type checkLoop struct {
 	log    *slog.Logger
 	cfg    config
 	track  *tracker.Tracker
 	failed int
 	stats  checkStats
+	// dump records every Check for -save-frames; nil without it.
+	dump *frameDump
+	// checks counts the Checks made, and unsaved those in a row that dump
+	// could not record.
+	checks, unsaved int
 	// stale is whether the next Check refreshes the size whatever the time:
 	// on the first Check on a window and after a failed Check.
 	stale bool
@@ -139,14 +147,15 @@ func (loop *checkLoop) check(window capture.Window) bool {
 		}
 		loop.stale, loop.refreshed = false, start
 	}
-	frame := detect.NewSampledFrame(window, loop.cfg.step)
-	screen := screenOf(detect.Classify(frame))
+	loop.checks++
+	frame, seen, err := loop.look(window)
+	screen := screenOf(seen)
 	if screen == tracker.Menu && !loop.cfg.menuPause {
 		// The Menu pause is opt-in: off, the character screen is play, but
 		// the Tracker still learns it was seen (the rejoin after a loss).
 		screen = tracker.IgnoredMenu
 	}
-	if err := frame.Err(); err != nil {
+	if err != nil {
 		loop.stale = true
 		loop.failed++
 		if loop.failed == 1 {
@@ -160,9 +169,48 @@ func (loop *checkLoop) check(window capture.Window) bool {
 			loop.failed = 0
 		}
 		loop.track.Observe(start, screen)
+		if loop.dump != nil {
+			loop.record(start, frame, seen)
+		}
 	}
 	loop.stats.add(loop.log, start)
 	return true
+}
+
+// look reads window and classifies what it shows. With a frame dump it reads
+// the whole frame in one batch and returns it, so the frame recorded is the
+// frame judged; without one it reads only the lines detect asks for and
+// returns no frame.
+func (loop *checkLoop) look(window capture.Window) (*logicalFrame, detect.Screen, error) {
+	if loop.dump == nil {
+		sampled := detect.NewSampledFrame(window, loop.cfg.step)
+		screen := detect.Classify(sampled)
+		return nil, screen, sampled.Err()
+	}
+	frame, err := readWholeFrame(window, loop.cfg.step)
+	if err != nil {
+		return nil, detect.Playing, err
+	}
+	return frame, detect.Classify(frame), nil
+}
+
+// record adds the Check that started at start to the frame dump. A failure
+// does not stop Load Removal; it is logged once per streak, and so is the end
+// of the streak.
+func (loop *checkLoop) record(start time.Time, frame *logicalFrame, screen detect.Screen) {
+	if err := loop.dump.add(loop.checks, start, frame, screen); err != nil {
+		loop.unsaved++
+		if loop.unsaved == 1 {
+			loop.log.Warn("cannot save the frame; Load Removal goes on", "err", err)
+		} else {
+			loop.log.Debug("frames still not saved", "unsaved", loop.unsaved)
+		}
+		return
+	}
+	if loop.unsaved > 0 {
+		loop.log.Info("frames are saved again", "unsaved", loop.unsaved)
+		loop.unsaved = 0
+	}
 }
 
 // checkStats logs the average Check cost once per every; an every of 0

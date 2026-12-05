@@ -56,6 +56,14 @@ func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func(
 		fmt.Fprintln(stdout, "d2r-igt", version)
 		return 0
 	}
+	// A replay needs no game, no Timer and leaves a running d2r-igt alone.
+	if cfg.replayFrames != "" {
+		if err := replayFrames(cfg.replayFrames, stdout); err != nil {
+			fmt.Fprintln(stderr, "d2r-igt:", err)
+			return 1
+		}
+		return 0
+	}
 	log, logOut, closeLog, err := newLogger(cfg.logPath, cfg.verbose, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "d2r-igt:", err)
@@ -66,6 +74,15 @@ func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func(
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("d2r-igt started", "version", version)
+	// Opened before anything else changes: a folder that is refused stops no
+	// running d2r-igt and starts no game.
+	var dump *frameDump
+	if cfg.saveFrames != "" {
+		if dump, err = newFrameDump(cfg.saveFrames); err != nil {
+			return fail(log, stderr, launch, err)
+		}
+		defer closeFrameDump(log, dump)
+	}
 	parent := ppid() // before takeOver, which can take seconds
 	release, err := takeOver(log)
 	if err != nil {
@@ -103,7 +120,7 @@ func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func(
 	// Stop the Watchers and wait for them before the log closes.
 	defer waitAutoStart()
 	defer stop()
-	if err := watch(ctx, log, cfg, open, track); err != nil {
+	if err := watch(ctx, log, cfg, open, track, dump); err != nil {
 		log.Error("cannot watch the Game Window", "err", err)
 		return 1
 	}
@@ -116,6 +133,14 @@ func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func(
 func reportClose(closeLog func() error, stderr io.Writer) {
 	if err := closeLog(); err != nil {
 		fmt.Fprintln(stderr, "d2r-igt: closing the log:", err)
+	}
+}
+
+// closeFrameDump closes dump and logs when that fails, since its last lines
+// may then be lost.
+func closeFrameDump(log *slog.Logger, dump *frameDump) {
+	if err := dump.Close(); err != nil {
+		log.Warn("cannot close the recording of Checks; its last lines may be lost", "err", err)
 	}
 }
 

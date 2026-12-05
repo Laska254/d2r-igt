@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -85,6 +86,8 @@ type config struct {
 // is not a flag.
 func parseFlags(args []string, stderr io.Writer) (config, error) {
 	cfg, fs := newFlagSet(stderr, "", "log file (default: standard error)")
+	// Not in newFlagSet: launch starts the game, so it has nothing to replay.
+	fs.StringVar(&cfg.replayFrames, "replay-frames", "", "replay the Checks recorded in this folder with this d2r-igt's detection, print each change of answer, then exit (the game is not needed)")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -117,11 +120,12 @@ func newFlagSet(stderr io.Writer, logPath, logUsage string) (*config, *flag.Flag
 	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
 	fs.BoolVar(&cfg.menuPause, "menu-pause", false, "pause Game Time on the character screen after save & exit")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
+	fs.StringVar(&cfg.saveFrames, "save-frames", "", "record each Check's frame and answer into this folder (reads whole frames: Checks become costly)")
 	return cfg, fs
 }
 
 // validate returns an error for a value out of range (-interval or -step
-// below 1, -stats below 0).
+// below 1, -stats below 0) and for -save-frames with -replay-frames.
 func (c *config) validate() error {
 	switch {
 	case c.interval <= 0:
@@ -130,6 +134,8 @@ func (c *config) validate() error {
 		return fmt.Errorf("-step must be 1 or more, got %d", c.step)
 	case c.stats < 0:
 		return fmt.Errorf("-stats must be 0 or more, got %v", c.stats)
+	case c.saveFrames != "" && c.replayFrames != "":
+		return errors.New("-save-frames and -replay-frames cannot be used together")
 	}
 	return nil
 }
