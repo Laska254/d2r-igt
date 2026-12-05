@@ -64,13 +64,16 @@ func startPhoneView(ctx context.Context, log *slog.Logger, cfg config, interface
 		defer close(done)
 		servePhoneView(ctx, log, view, listener)
 	}()
-	logPhoneURLs(log, listener.Addr(), interfaceAddrs)
+	logPhoneURLs(log, listener.Addr(), interfaceAddrs, qr)
 	return func() { <-done }, nil
 }
 
 // qrOut returns stderr when it is a terminal, where a QR code can be
 // scanned, and nil otherwise (a log file, a pipe, /dev/null).
 func qrOut(stderr io.Writer) io.Writer {
+	if file, ok := stderr.(*os.File); ok && isTerminal(file) {
+		return file
+	}
 	return nil
 }
 
@@ -107,12 +110,19 @@ func servePhoneView(ctx context.Context, log *slog.Logger, view phoneHandler, li
 	}
 }
 
-// logPhoneURLs logs where a phone opens the Phone View served on listen.
-func logPhoneURLs(log *slog.Logger, listen net.Addr, interfaceAddrs func() ([]net.Addr, error)) {
+// logPhoneURLs logs where a phone opens the Phone View served on listen, and
+// draws a QR code of each address on qr unless it is nil.
+func logPhoneURLs(log *slog.Logger, listen net.Addr, interfaceAddrs func() ([]net.Addr, error), qr io.Writer) {
 	addresses, err := interfaceAddrs()
 	urls := phone.URLs(listen, addresses)
 	for _, url := range urls {
 		log.Info("Phone View: open this address on your phone", "url", url)
+		if qr == nil {
+			continue
+		}
+		if err := phone.WriteQR(qr, url); err != nil {
+			log.Warn("Phone View: cannot draw the QR code of the address", "url", url, "err", err)
+		}
 	}
 	if len(urls) > 0 {
 		return

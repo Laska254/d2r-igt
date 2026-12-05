@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,7 +43,8 @@ const (
 var page []byte
 
 // View serves the Phone View, read-only, to clients on the local network
-// (loopback, private or link-local addresses); every other client gets 404:
+// (loopback, private or link-local addresses) that ask for it by IP address,
+// localhost or a .local name; every other request gets 404:
 //
 //   - GET / is the page a phone opens;
 //   - GET /frame.jpg is a screenshot of the Timer's OBS source,
@@ -89,6 +91,10 @@ type frame struct {
 
 // ServeHTTP serves the page, the frame, or 404.
 func (view *View) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	if !isLocalClient(request.RemoteAddr) || !isAllowedHost(request.Host) {
+		http.NotFound(writer, request)
+		return
+	}
 	var serve func(http.ResponseWriter, *http.Request)
 	switch request.URL.Path {
 	case "/":
@@ -105,6 +111,39 @@ func (view *View) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	serve(writer, request)
+}
+
+// isLocalClient reports whether remoteAddress, the ip:port of a connection, is
+// on this computer or its local network. Forwarding headers are never asked:
+// any client can send them.
+func isLocalClient(remoteAddress string) bool {
+	client, err := netip.ParseAddrPort(remoteAddress)
+	if err != nil {
+		return false
+	}
+	address := client.Addr().Unmap()
+	return address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast()
+}
+
+// isAllowedHost reports whether host, with or without a port, is an IP address,
+// localhost or a .local name. Any other name may be a web page's own, pointed at
+// this computer to read the Phone View (DNS rebinding).
+func isAllowedHost(host string) bool {
+	if bracketed, found := strings.CutPrefix(host, "["); found {
+		literal, port, closed := strings.Cut(bracketed, "]")
+		address, err := netip.ParseAddr(literal)
+		return closed && (port == "" || strings.HasPrefix(port, ":")) && err == nil && address.Is6() && address.Zone() == ""
+	}
+	name, port, _ := strings.Cut(host, ":")
+	if strings.Contains(port, ":") {
+		return false
+	}
+	// Not strings.EqualFold, which also takes letters such as "ſ" for "s".
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	if _, err := netip.ParseAddr(name); err == nil {
+		return true
+	}
+	return name == "localhost" || strings.HasSuffix(name, ".local")
 }
 
 // Close closes the connection to OBS, if there is one. Call it once the
