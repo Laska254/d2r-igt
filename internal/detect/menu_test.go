@@ -188,7 +188,7 @@ func only(keep func(stretch menuStretch, position int) bool) synthDraw {
 	}
 }
 
-// With all four stretches drawn as stored the frame is a Menu: the other tests
+// With every stretch drawn as stored the frame is a Menu: the other tests
 // of this section change one thing from it.
 func TestClassifyFindsTheStoredProfilesAsAMenu(t *testing.T) {
 	if got := Classify(synthFrame(t, profileOf)); got != Menu {
@@ -196,14 +196,14 @@ func TestClassifyFindsTheStoredProfilesAsAMenu(t *testing.T) {
 	}
 }
 
-// Both panels and both of their stretches are needed.
+// Both panels and every one of their stretches are needed.
 func TestClassifyTakesPartOfTheStretchesForPlay(t *testing.T) {
 	tests := map[string]func(stretch menuStretch, position int) bool{
 		"left panel only":       func(stretch menuStretch, _ int) bool { return !stretch.fromRight },
+		"left outer frame only": func(_ menuStretch, position int) bool { return position == 0 },
 		"right panel only":      func(stretch menuStretch, _ int) bool { return stretch.fromRight },
-		"inner rims only":       func(_ menuStretch, position int) bool { return position == 1 || position == 3 },
+		"inner rim only":        func(_ menuStretch, position int) bool { return position == 1 },
 		"outer frames only":     func(_ menuStretch, position int) bool { return position == 0 || position == 2 },
-		"all but the last rim":  func(_ menuStretch, position int) bool { return position != 3 },
 		"all but the first one": func(_ menuStretch, position int) bool { return position != 0 },
 	}
 	for name, keep := range tests {
@@ -277,7 +277,7 @@ func rotated(t *testing.T, profile []float64) []float64 {
 }
 
 // One stretch with contrast but the wrong shape ends the Menu, whichever it is,
-// while the other three are right.
+// while the others are right.
 func TestClassifyTakesAStretchOfTheWrongShapeForPlay(t *testing.T) {
 	for wrong, stretch := range menuStretches {
 		other := rotated(t, stretch.profile)
@@ -295,14 +295,15 @@ func TestClassifyTakesAStretchOfTheWrongShapeForPlay(t *testing.T) {
 	}
 }
 
-// One stretch of the right shape but flatter than menuRange ends the Menu: it
+// One stretch of the right shape but flatter than its minRange ends the Menu: it
 // is noise, not a panel.
 func TestClassifyTakesAFlatStretchOfTheRightShapeForPlay(t *testing.T) {
 	for flat, stretch := range menuStretches {
 		draw := func(candidate menuStretch, _, index int) (float64, int, bool) {
 			value := candidate.profile[index]
 			if candidate.fromRight == stretch.fromRight && candidate.start == stretch.start {
-				// A quarter of the contrast around the middle of 19..80: under 20.
+				// A quarter of the contrast, drawn around 50: a range of about 9
+				// and 15 on the left (under 20), 6 on the right (under 12).
 				value = 50 + (value-50)/4
 			}
 			return value, 0, true

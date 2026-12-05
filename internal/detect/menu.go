@@ -4,33 +4,55 @@ import "math"
 
 // The character screen, where save & exit leads, is framed by two stone
 // panels that never move or animate (the scene between them does: fire, fog,
-// the idle character). A Menu is called by comparing four short stretches of
+// the idle character). A Menu is called by comparing three short stretches of
 // the centre rows with stored brightness profiles of that still frame:
 //
 //   - on each panel, its outer frame and the dark band inside it (the first
 //     columns from the window edge), and
-//   - on each panel, the light rim that faces the scene, with the dark band
-//     before it (the columns around 350 thousandths of the frame's height
+//   - on the left panel, the light rim that faces the scene, with the dark
+//     band before it (the columns around 330 thousandths of the frame's height
 //     from the edge).
 //
-// Nothing between the two rims is read, and nothing of the rims' scene side:
+// Nothing between the two is read, and nothing of the left rim's scene side:
 // the buttons, the logo, the character list and the scene change from one
-// character screen to the next, the stretches read do not. The stretches are
-// placed from the edges of the frame and scaled to its height; a few
-// columns of slack (menuShift) absorb a Wine frame and the rounding of the
-// logical frame. A stretch counts when its Pearson correlation with the
-// profile, on every one of the rows and at one common shift, is at least
-// menuMatch, so a lit column that is not straight, and a pattern that is not
-// the panel's, do not. Both panels are needed.
+// character screen to the next, the stretches read do not. The right panel
+// holds the character list, which a long list fills down to the centre rows:
+// only the columns outside the list are read there (its rim, between the list
+// and the scene, is too narrow to have a shape). The stretches are placed from
+// the edges of the frame and scaled to its height; a few columns of slack
+// (menuShift) absorb a Wine frame and the rounding of the logical frame. A
+// stretch counts when its Pearson correlation with the profile, on every one of
+// the rows and at one common shift, is at least menuMatch, so a lit column that
+// is not straight, and a pattern that is not the panel's, do not. Both panels
+// are needed.
 //
-// Measured on the captures in testdata, as the worst of the four stretches
-// (area average and steps 1 to 3 alike): the character screens, Fullscreen,
-// resized and Windowed, score 0.52 or better (0.68 or better but for step 3
-// in a 1280x720 Wine frame). Every play capture scores -1: on at least one
-// stretch every value lies outside the line, or the values vary by less than
-// menuRange. In a Wine frame the outer stretches also match plain play (0.52
-// to 0.57 on the left, 0.29 to 0.37 on the right, the Wine border), so there
-// the inner rims decide. A Loading Screen is answered before this runs.
+// Measured as the worst of the three stretches, area average and steps 1 to 3:
+// the character screens the tests build from the captures in testdata
+// (Fullscreen, resized and Windowed, with any character list) score 0.51 or
+// better. Every play capture scores -1: on at least one stretch every value
+// lies outside the line, or the values vary by less than the stretch's
+// minRange. In a Wine frame the outer stretches score on plain play too,
+// because Wine's light border stands in for the panel's frame (0.52 to 0.57 on
+// the left, which matches; 0.18 to 0.31 on the right, 0.31 on a flat scene),
+// and the left rim matches a plain dark-to-light edge. menuMatch lies above
+// what the right stretch scores on the border alone (0.31) and on the moved
+// town play of the tests (up to 0.41), and below the worst character screen of
+// the tests. A Loading Screen is answered before this runs.
+//
+// Known limit: other sizes score lower, and some character screens are missed
+// (read as play). Found on resized captures, with long lists drawn as the tests
+// draw them:
+//
+//   - at step 3: 1600x900 Fullscreen with 5 to 9 characters (0.301 on the
+//     right), 1664x936 and 1728x972 Fullscreen and a 960x540 Wine frame with
+//     the captured short list;
+//   - at step 2: 960x540 without a frame with a long list;
+//   - at step 4: further sizes, some of them missed on the left stretches.
+//
+// This is not a full list of sizes. Others pass only narrowly: 0.488 in a
+// 3840x2160 Wine frame (steps 0 to 2) and 0.507 in a 1366x768 one (step 3). No
+// single menuMatch finds the 1600x900 case and rejects a flat scene in a Wine
+// frame (0.308 on the right).
 //
 // It reads rows the Loading Screen check has read anyway (the centre
 // probes'), so it adds no line and no pixel to a Check, except that, when the
@@ -43,22 +65,25 @@ const menuReference = 90
 // menuStretch is one stretch of a panel: where it starts, in
 // menuReference-high logical pixels from the left or the right edge of the
 // frame, and the red values it has there (area average, 16:9). Only
-// the shape of the profile counts, not its brightness.
+// the shape of the profile counts, not its brightness. minRange is the least
+// difference between the lightest and the darkest value read: flatter than
+// that is noise, not a panel.
 type menuStretch struct {
 	fromRight bool
 	start     int
 	profile   []float64
+	minRange  float64
 }
 
 // menuStretches are the stretches read, taken from the character screens in
 // testdata (1920x1080, the five centre rows, averaged).
-var menuStretches = [4]menuStretch{
+var menuStretches = [3]menuStretch{
 	// Left panel: outer frame and the dark band after it; the inner rim.
-	{false, 1, []float64{66, 67, 45, 41, 32}},
-	{false, 27, []float64{19, 23, 58, 44, 78, 80, 45}},
-	// Right panel: outer frame and the dark band after it; the inner rim.
-	{true, 0, []float64{71, 74, 69, 49, 49, 36}},
-	{true, 26, []float64{35, 32, 29, 25, 65, 67, 65, 30}},
+	{false, 1, []float64{66, 67, 45, 41, 32}, menuRange},
+	{false, 27, []float64{19, 23, 58, 44, 78, 80}, menuRange},
+	// Right panel: outer frame only. The columns further in belong to the
+	// character list.
+	{true, 0, []float64{71, 74, 69, 49}, menuNarrowRange},
 }
 
 const (
@@ -68,11 +93,16 @@ const (
 	// again.
 	menuShift = 2
 	// menuMatch is the lowest correlation with the profile that a stretch
-	// has, on every row.
-	menuMatch = 0.3
-	// menuRange is the least difference between the lightest and the darkest
-	// value of a stretch: flatter than that is noise, not a panel.
+	// has, on every row. It lies between what the right stretch reaches on the
+	// tests' play, where Wine's border stands in for the panel's frame (up to
+	// 0.41), and what the tests' character screens score at worst (0.51). Some
+	// other sizes score below it (see "Known limit" above).
+	menuMatch = 0.46
+	// menuRange is the minRange of the left panel's stretches.
 	menuRange = 20
+	// menuNarrowRange is the minRange of the right panel's stretch: its few
+	// columns blur to as little as 15 when 1280x720 is sampled at step 3.
+	menuNarrowRange = 12
 )
 
 // menuRows are the rows Menu reads: the ones the Loading Screen check reads
@@ -94,7 +124,7 @@ func (area gameArea) menu() bool {
 	return area.menuScore() >= menuMatch
 }
 
-// menuScore returns the worst match of the four stretches: the correlation
+// menuScore returns the worst match of the stretches: the correlation
 // each has, at its best common shift, with its profile on its worst row.
 func (area gameArea) menuScore() float64 {
 	rows := area.menuRows()
@@ -137,8 +167,8 @@ func (area gameArea) stretchMatch(lines [][]uint8, stretch menuStretch) float64 
 
 // correlation returns the Pearson correlation of the stretch's profile with
 // the values of line at the stretch's place moved by shift columns, or -1
-// when a value lies outside the line, or the values vary by less than
-// menuRange.
+// when a value lies outside the line, or the values vary by less than the
+// stretch's minRange.
 func (area gameArea) correlation(line []uint8, stretch menuStretch, shift int) float64 {
 	values := make([]float64, len(stretch.profile))
 	low, high := math.MaxFloat64, 0.0
@@ -150,7 +180,7 @@ func (area gameArea) correlation(line []uint8, stretch menuStretch, shift int) f
 		values[index] = float64(line[column])
 		low, high = min(low, values[index]), max(high, values[index])
 	}
-	if high-low < menuRange {
+	if high-low < stretch.minRange {
 		return -1
 	}
 	return pearson(values, stretch.profile)
@@ -168,7 +198,7 @@ func (area gameArea) stretchColumn(stretch menuStretch, index, shift int) int {
 }
 
 // pearson returns the correlation coefficient of two series of equal length.
-// Neither may be flat: menuRange keeps the values read from it, and the
+// Neither may be flat: minRange keeps the values read from it, and the
 // profiles vary.
 func pearson(first, second []float64) float64 {
 	count := float64(len(first))
