@@ -31,9 +31,10 @@ const (
 	// retryEvery is how often the page asks again after an error or a lost
 	// connection.
 	retryEvery = time.Second
-	// reuseFor is how long a screenshot is served again, so OBS takes about
-	// one a second however many phones are watching.
-	reuseFor = time.Second
+	// reuseFor is how long a screenshot is served again: phones asking
+	// together share one, and one phone gets a new one on every request, even
+	// when its requests arrive up to half an interval early.
+	reuseFor = refreshEvery / 2
 	// errorBackOff is how long OBS is left alone after an error.
 	errorBackOff = 2 * time.Second
 	// obsTimeout bounds connecting to OBS and taking one screenshot.
@@ -47,7 +48,13 @@ const (
 )
 
 //go:embed page.html
-var page []byte
+var pageSource string
+
+// page is page.html with the intervals its script asks at, in milliseconds.
+var page = []byte(strings.NewReplacer(
+	"__REFRESH_EVERY_MS__", strconv.FormatInt(refreshEvery.Milliseconds(), 10),
+	"__RETRY_EVERY_MS__", strconv.FormatInt(retryEvery.Milliseconds(), 10),
+).Replace(pageSource))
 
 // View serves the Phone View, read-only, to clients on the local network
 // (loopback, private or link-local addresses) that ask for it by IP address,
@@ -55,8 +62,9 @@ var page []byte
 //
 //   - GET / is the page a phone opens;
 //   - GET /frame.jpg is a screenshot of the Timer's OBS source,
-//     scaled to the width the page asks for (?width=), reused for a second,
-//     with an ETag so an unchanged picture is answered with 304;
+//     scaled to the width the page asks for (?width=), reused for half the
+//     page's interval, with an ETag so an unchanged picture is answered with
+//     304;
 //   - every other path is 404.
 //
 // OBS is connected on the first frame, not before, and the connection is kept.

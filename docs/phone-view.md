@@ -1,7 +1,7 @@
 # Phone View
 
 The Phone View shows the OBS Timer on a phone on the same network: the
-picture of your LiveSplit One source, refreshed about once a second. It is
+picture of your LiveSplit One source, refreshed about 10 times a second. It is
 view-only; nothing on the phone can change the Timer or a Run.
 
 ## Set up
@@ -27,6 +27,11 @@ view-only; nothing on the phone can change the Timer or a Run.
    phone's browser. Typing `192.168.1.20:16841` is enough: you can leave out
    `http://` and the last `/`. A bookmark keeps working as long as the
    computer keeps its address.
+6. Tap the page once, where it says **Tap to keep the screen on**. The line
+   goes away and the screen stays on while the page is open, so you can leave
+   the phone alone for a whole Run. No phone setting needs changing, and no
+   sound is played. Music or a podcast playing on the phone pauses while the
+   page keeps the screen on.
 
 ## Flags
 
@@ -67,5 +72,10 @@ The page shows the reason as text, and d2r-igt logs it once.
   `mypc.lan` or `mypc.home` does not.
 - **The QR code does not scan or looks broken**: widen the terminal window so
   no line of it wraps, or type the address instead.
-- **The screen turns off**: tap the page once. Some browsers, or a power
-  saving mode, only play the video that keeps the screen on after a tap.
+- **The screen turns off**: if the page says **Tap to keep the screen on**,
+  tap it once. A phone lets the page keep the screen on only after a tap, so
+  the line comes back after the page is reloaded, and may come back after you
+  leave the browser or lock the phone.
+- **Music or a podcast on the phone stops**: music playing on the phone pauses
+  while the page keeps the screen on. To the phone, the page is playing media,
+  even though it makes no sound.
