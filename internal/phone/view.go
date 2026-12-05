@@ -24,6 +24,13 @@ import (
 const SourceKind = "livesplit-one"
 
 const (
+	// refreshEvery is how often the page asks for a new frame, from the start
+	// of one request to the start of the next: about 10 a second. The rate is
+	// set here only; the page and reuseFor follow it.
+	refreshEvery = 100 * time.Millisecond
+	// retryEvery is how often the page asks again after an error or a lost
+	// connection.
+	retryEvery = time.Second
 	// reuseFor is how long a screenshot is served again, so OBS takes about
 	// one a second however many phones are watching.
 	reuseFor = time.Second

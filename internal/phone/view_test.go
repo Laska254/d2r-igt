@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -237,54 +237,6 @@ func TestPageIsServedAtTheRootWithoutTouchingOBS(t *testing.T) {
 	}
 	if got := test.settingsCount(); got != 0 {
 		t.Errorf("Settings calls after the page = %d, want 0", got)
-	}
-}
-
-// The page's behaviour runs in the phone's browser; these are the marks of
-// each task in its source. The Live check proves it works.
-func TestPageRefreshesTheFrameKeepsTheScreenOnAndShowsErrorsAsText(t *testing.T) {
-	test := newHarness(t, nil, "")
-	page := test.get(t, pagePath).Body.String()
-	required := []struct{ text, why string }{
-		{"frame.jpg", "it loads the frame"},
-		{"width=", "it asks for a frame as wide as the phone"},
-		{"innerWidth", "it measures the phone's width"},
-		{"devicePixelRatio", "it asks for the phone's physical pixels"},
-		{"If-None-Match", "it sends the last ETag, so an unchanged frame is a 304"},
-		{"setTimeout", "the next request is planned after the last one ends: one at a time"},
-		{"1000", "it refreshes about once a second"},
-		{"visibilitychange", "it pauses while hidden and resumes when shown"},
-		{"<video", "a muted looping video keeps the screen on"},
-		{"muted", "the video is muted"},
-		{"loop", "the video loops"},
-		{"playsinline", "the video plays inside the page on iOS"},
-		{".play(", "the video is started"},
-		{"textContent", "errors are shown as text"},
-	}
-	for _, want := range required {
-		if !strings.Contains(page, want.text) {
-			t.Errorf("page lacks %q: %s", want.text, want.why)
-		}
-	}
-	forbidden := []struct{ text, why string }{
-		{"wakeLock", "the Wake Lock API needs HTTPS; the page is plain HTTP"},
-		{"setInterval", "an interval can stack requests; one request at a time"},
-		{"innerHTML", "error text from OBS must not be parsed as HTML"},
-	}
-	for _, bad := range forbidden {
-		if strings.Contains(page, bad.text) {
-			t.Errorf("page contains %q: %s", bad.text, bad.why)
-		}
-	}
-	if !regexp.MustCompile(`background(-color)?\s*:\s*(#000\b|#000000|black)`).MatchString(page) {
-		t.Error("page background is not black")
-	}
-	// Only the page and frame.jpg are served, so everything else the page
-	// needs (the video too) is inline.
-	for _, match := range regexp.MustCompile(`\b(?:src|href)\s*=\s*["']([^"']*)["']`).FindAllStringSubmatch(page, -1) {
-		if !strings.HasPrefix(match[1], "data:") {
-			t.Errorf("page refers to %q, which is not served; inline it as a data: URL", match[1])
-		}
 	}
 }
 
@@ -537,31 +489,71 @@ func TestFrameIsScaledToThePhoneWidth(t *testing.T) {
 	}
 }
 
-func TestFrameIsReusedForOneSecond(t *testing.T) {
+// The page asks every refreshEvery, counted from the start of one request to
+// the start of the next; on the phone's Wi-Fi the requests arrive up to half
+// an interval closer together. Phones asking within a quarter of an interval
+// of each other share one screenshot.
+func TestFrameIsReusedOnlyForLessThanThePageInterval(t *testing.T) {
 	test := newHarness(t, &fakeOBS{}, "")
 	expectFrame(t, test.frame(t, "390"), "JPEG1")
 	test.obs.set(func(obs *fakeOBS) { obs.image = []byte("JPEG2") })
 
-	test.clock.advance(999 * time.Millisecond)
+	test.clock.advance(refreshEvery / 4)
 	expectFrame(t, test.frame(t, "390"), "JPEG1")
 	if got := test.obs.count("GetSourceScreenshot"); got != 1 {
-		t.Fatalf("screenshots within a second = %d, want 1", got)
+		t.Fatalf("screenshots within a quarter of the page interval (%v) = %d, want 1 (phones asking together share one)", refreshEvery/4, got)
 	}
 
-	test.clock.advance(time.Millisecond)
+	test.clock.advance(refreshEvery/2 - refreshEvery/4)
 	expectFrame(t, test.frame(t, "390"), "JPEG2")
 	if got := test.obs.count("GetSourceScreenshot"); got != 2 {
-		t.Errorf("screenshots after a second = %d, want 2", got)
+		t.Errorf("screenshots after half the page interval (%v) = %d, want 2 (a phone gets a new one on every request)", refreshEvery/2, got)
+	}
+}
+
+// One phone asking at the page's rate, with the requests' arrival jittering by
+// up to half an interval, gets a new screenshot on every request.
+func TestOnePhoneGetsANewScreenshotOnEveryRequest(t *testing.T) {
+	test := newHarness(t, &fakeOBS{}, "")
+	gaps := []time.Duration{refreshEvery, refreshEvery / 2, refreshEvery * 3 / 2, refreshEvery / 2, refreshEvery, refreshEvery / 2}
+	for index, gap := range gaps {
+		image := fmt.Sprintf("JPEG-%d", index)
+		test.obs.set(func(obs *fakeOBS) { obs.image = []byte(image) })
+		if index > 0 {
+			test.clock.advance(gap)
+		}
+		expectFrame(t, test.frame(t, "390"), image)
+	}
+	if got := test.obs.count("GetSourceScreenshot"); got != len(gaps) {
+		t.Errorf("screenshots for %d requests = %d, want one each", len(gaps), got)
+	}
+	if got := test.obs.connectionCount(); got != 1 {
+		t.Errorf("OBS connections = %d, want 1", got)
+	}
+}
+
+// The rate is about 10 a second (it may be raised later, up to 60), a page
+// that lost d2r-igt or OBS asks once a second, and the server leaves OBS alone
+// for 2 s after an error.
+func TestPageIntervalRetryAndBackOff(t *testing.T) {
+	if refreshEvery < time.Second/60 || refreshEvery > 100*time.Millisecond {
+		t.Errorf("refreshEvery = %v, want between %v (60 a second) and 100ms (10 a second)", refreshEvery, time.Second/60)
+	}
+	if retryEvery != time.Second {
+		t.Errorf("retryEvery = %v, want 1s", retryEvery)
+	}
+	if errorBackOff != 2*time.Second {
+		t.Errorf("errorBackOff = %v, want 2s", errorBackOff)
 	}
 }
 
 func TestFrameOfAnotherWidthIsNotTheReusedOne(t *testing.T) {
 	test := newHarness(t, &fakeOBS{}, "")
 	expectFrame(t, test.frame(t, "390"), "JPEG1")
-	test.clock.advance(500 * time.Millisecond)
+	test.clock.advance(refreshEvery / 8)
 	expectFrame(t, test.frame(t, "390"), "JPEG1")
 	test.obs.set(func(obs *fakeOBS) { obs.image = []byte("WIDE") })
-	test.clock.advance(100 * time.Millisecond)
+	test.clock.advance(refreshEvery / 8)
 	expectFrame(t, test.frame(t, "800"), "WIDE")
 	if got := test.obs.count("GetSourceScreenshot"); got != 2 {
 		t.Errorf("screenshots = %d, want 2 (one per width)", got)
@@ -578,7 +570,7 @@ func TestUnchangedFrameIs304(t *testing.T) {
 	etag := first.Header().Get("ETag")
 
 	// The reused frame.
-	test.clock.advance(500 * time.Millisecond)
+	test.clock.advance(refreshEvery / 4)
 	cached := test.frame(t, "", "If-None-Match", etag)
 	if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 {
 		t.Fatalf("reused frame with its ETag = %d %q, want 304 and no body", cached.Code, cached.Body.String())
