@@ -18,15 +18,20 @@ import (
 	"github.com/Laska254/d2r-igt/internal/obsws"
 )
 
-// testToken is the token every View under test serves.
-const testToken = "Tok3n_-abcdefghijklmnopqrstu"
+// phoneAddr is the RemoteAddr of every request under test unless a test
+// sets another: a phone on the home network.
+const phoneAddr = "192.168.1.20:50000"
+
+// phoneHost is the Host of every request under test unless a test sets
+// another: the host of the logged link, as a phone sends it.
+const phoneHost = "192.168.1.10:8080"
 
 // waitTimeout bounds every wait for the View; it is never slept.
 const waitTimeout = 5 * time.Second
 
-var (
-	pagePath  = "/" + testToken + "/"
-	framePath = "/" + testToken + "/frame.jpg"
+const (
+	pagePath  = "/"
+	framePath = "/frame.jpg"
 )
 
 // fakeClock is the View's clock in the tests: time moves only on advance.
@@ -111,7 +116,6 @@ func newHarness(t *testing.T, obs *fakeOBS, source string) *harness {
 		test.settings = obsws.Settings{URL: obs.start(t), Password: obs.password, Enabled: true}
 	}
 	test.view = &View{
-		Token:    testToken,
 		Source:   source,
 		Settings: test.readSettings,
 		Log:      newLogger(test.log),
@@ -155,11 +159,21 @@ func (test *harness) frame(t *testing.T, width string, header ...string) *httpte
 	return test.get(t, target, header...)
 }
 
+// serve serves one request from a phone at phoneAddr.
 func serve(t *testing.T, view *View, method, target string, header ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	return serveFrom(t, view, phoneAddr, method, target, header...)
+}
+
+// serveFrom serves one request from the client at remoteAddr (the request's
+// RemoteAddr, as net/http sets it).
+func serveFrom(t *testing.T, view *View, remoteAddr, method, target string, header ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
 	defer cancel()
 	request := httptest.NewRequest(method, target, nil).WithContext(ctx)
+	request.RemoteAddr = remoteAddr
+	request.Host = phoneHost
 	for index := 0; index+1 < len(header); index += 2 {
 		request.Header.Set(header[index], header[index+1])
 	}
@@ -206,7 +220,7 @@ func expectUnavailable(t *testing.T, recorder *httptest.ResponseRecorder, texts 
 
 // --- the page ---
 
-func TestPageIsServedUnderTheTokenWithoutTouchingOBS(t *testing.T) {
+func TestPageIsServedAtTheRootWithoutTouchingOBS(t *testing.T) {
 	test := newHarness(t, &fakeOBS{}, "")
 	recorder := test.get(t, pagePath)
 	if recorder.Code != http.StatusOK {
@@ -279,21 +293,19 @@ func TestPageRefreshesTheFrameKeepsTheScreenOnAndShowsErrorsAsText(t *testing.T)
 func TestUnknownPathsAndMethodsAre404WithoutTouchingOBS(t *testing.T) {
 	test := newHarness(t, &fakeOBS{}, "")
 	paths := []string{
-		"/",
-		"/wrong/",
-		"/wrong/frame.jpg",
-		"/" + testToken,
-		"/" + testToken + "x/",
-		"/x" + testToken + "/",
-		"/" + testToken[:len(testToken)-1] + "/",
-		"/" + strings.ToUpper(testToken) + "/",
-		"/" + strings.ToUpper(testToken) + "/frame.jpg",
-		"/" + testToken + "/frame.png",
-		"/" + testToken + "/frame.jpg/",
-		"/" + testToken + "/frame.jpg/x",
-		"/" + testToken + "/index.html",
-		"/" + testToken + "/" + testToken + "/",
-		"/frame.jpg",
+		"//",
+		"//frame.jpg",
+		"/index.html",
+		"/frame.png",
+		"/frame.jpeg",
+		"/FRAME.JPG",
+		"/frame.jpg/",
+		"/frame.jpg/x",
+		"/x/",
+		"/x/frame.jpg",
+		// the old token paths are gone
+		"/Tok3n_-abcdefghijklmnopqrstu/",
+		"/Tok3n_-abcdefghijklmnopqrstu/frame.jpg",
 		"/favicon.ico",
 	}
 	for _, path := range paths {
@@ -318,6 +330,130 @@ func TestUnknownPathsAndMethodsAre404WithoutTouchingOBS(t *testing.T) {
 	if got := test.settingsCount(); got != 0 {
 		t.Errorf("Settings calls = %d, want 0", got)
 	}
+}
+
+// --- clients ---
+
+func TestClientsOnTheLocalNetworkAreServed(t *testing.T) {
+	clients := []string{
+		"127.0.0.1:50000",
+		"127.255.255.254:1",
+		"[::1]:50000",
+		"10.0.0.2:50000",
+		"10.255.255.255:50000",
+		"172.16.0.1:50000",
+		"172.31.255.255:50000",
+		"192.168.0.1:50000",
+		"192.168.255.254:50000",
+		"169.254.1.1:50000",
+		"[fe80::1]:50000",
+		"[fe80::1%wlan0]:50000",
+		"[febf::1]:50000",
+		"[fd00::5]:50000",
+		"[fc00::1]:50000",
+		"[::ffff:192.168.1.5]:50000",
+		"[::ffff:127.0.0.1]:50000",
+		"[::ffff:169.254.0.9]:50000",
+	}
+	for _, client := range clients {
+		t.Run(client, func(t *testing.T) {
+			test := newHarness(t, &fakeOBS{}, "")
+			if got := serveFrom(t, test.view, client, http.MethodGet, pagePath).Code; got != http.StatusOK {
+				t.Errorf("page for %s = %d, want 200", client, got)
+			}
+			expectFrame(t, serveFrom(t, test.view, client, http.MethodGet, framePath), "JPEG1")
+		})
+	}
+}
+
+// Anyone outside the home network gets 404 for everything, and OBS is never
+// asked: the Phone View is only for the runner's own phone.
+func TestClientsOutsideTheLocalNetworkAre404WithoutTouchingOBS(t *testing.T) {
+	clients := []string{
+		"8.8.8.8:50000",
+		"192.0.2.1:1234", // httptest's default RemoteAddr
+		"11.0.0.1:50000",
+		"9.255.255.255:50000",
+		"172.15.255.255:50000",
+		"172.32.0.1:50000",
+		"192.169.0.1:50000",
+		"192.167.255.255:50000",
+		"169.253.255.255:50000",
+		"169.255.0.1:50000",
+		"100.64.0.1:50000", // carrier-grade NAT, not a home network
+		"128.0.0.1:50000",
+		"0.0.0.0:50000",
+		"255.255.255.255:50000",
+		"224.0.0.251:5353",
+		"[2001:db8::1]:50000",
+		"[2a00:1450::1]:50000",
+		"[fec0::1]:50000",
+		"[fe00::1]:50000",
+		"[::]:50000",
+		"[ff02::1]:50000",
+		"[::ffff:8.8.8.8]:50000",
+		"[::ffff:100.64.0.1]:50000",
+		// unparsable
+		"",
+		"nonsense",
+		"192.168.1.5",
+		"192.168.1.256:50000",
+		"localhost:50000",
+		"[::1:50000",
+		"::1",
+		"[192.168.1.5]x:50000",
+	}
+	test := newHarness(t, &fakeOBS{}, "")
+	for _, client := range clients {
+		t.Run(client, func(t *testing.T) {
+			for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodDelete} {
+				for _, path := range []string{pagePath, framePath, "/favicon.ico"} {
+					recorder := serveFrom(t, test.view, client, method, path)
+					if recorder.Code != http.StatusNotFound {
+						t.Errorf("%s %s from %q = %d, want 404", method, path, client, recorder.Code)
+					}
+					if body := recorder.Body.String(); strings.Contains(body, "<html") || strings.Contains(body, "JPEG1") {
+						t.Errorf("%s %s from %q shows the Phone View: %q", method, path, client, body)
+					}
+				}
+			}
+		})
+	}
+	if got := test.obs.connectionCount(); got != 0 {
+		t.Errorf("OBS connections = %d, want 0", got)
+	}
+	if got := test.settingsCount(); got != 0 {
+		t.Errorf("Settings calls = %d, want 0", got)
+	}
+}
+
+// Only the connection's own address counts: a header names any address the
+// client likes.
+func TestForwardingHeadersAreNotTrusted(t *testing.T) {
+	headers := []string{
+		"X-Forwarded-For", "X-Real-Ip", "Forwarded", "X-Client-Ip", "True-Client-Ip", "Cf-Connecting-Ip",
+	}
+	localValue := map[string]string{"Forwarded": "for=192.168.1.20"}
+	publicValue := map[string]string{"Forwarded": "for=8.8.8.8"}
+	test := newHarness(t, &fakeOBS{}, "")
+	for _, header := range headers {
+		local, public := "192.168.1.20", "8.8.8.8"
+		if value, ok := localValue[header]; ok {
+			local, public = value, publicValue[header]
+		}
+		for _, path := range []string{pagePath, framePath} {
+			if got := serveFrom(t, test.view, "8.8.8.8:50000", http.MethodGet, path, header, local).Code; got != http.StatusNotFound {
+				t.Errorf("GET %s from 8.8.8.8 with %s: %s = %d, want 404", path, header, local, got)
+			}
+		}
+		if got := test.obs.connectionCount(); got != 0 {
+			t.Errorf("OBS connections after %s from outside = %d, want 0", header, got)
+		}
+		if got := serveFrom(t, test.view, phoneAddr, http.MethodGet, pagePath, header, public).Code; got != http.StatusOK {
+			t.Errorf("GET / from %s with %s: %s = %d, want 200", phoneAddr, header, public, got)
+		}
+	}
+	expectFrame(t, serveFrom(t, test.view, phoneAddr, http.MethodGet, framePath, "X-Forwarded-For", "8.8.8.8"), "JPEG1")
 }
 
 // --- the frame ---
@@ -530,7 +666,6 @@ func TestOBSIsConnectedOnceAndTheConnectionKept(t *testing.T) {
 func TestFrameWhenOBSWebSocketServerIsOff(t *testing.T) {
 	// The real clock: a View's zero clock is time.Now.
 	view := &View{
-		Token: testToken,
 		Settings: func() (obsws.Settings, error) {
 			return obsws.Settings{URL: closedURL(t), Enabled: false}, nil
 		},
@@ -672,6 +807,8 @@ func TestFrameStopsWaitingForOBSWhenThePhoneGivesUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	request := httptest.NewRequest(http.MethodGet, framePath, nil).WithContext(ctx)
+	request.RemoteAddr = phoneAddr
+	request.Host = phoneHost
 	recorder := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {

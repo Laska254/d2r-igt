@@ -30,9 +30,9 @@ func TestURLs(t *testing.T) {
 		&net.IPAddr{IP: net.ParseIP("2001:db8::1")},
 	}
 	lan := []string{
-		"http://192.168.1.5:16841/tok/",
-		"http://10.0.0.2:16841/tok/",
-		"http://172.16.0.3:16841/tok/",
+		"http://192.168.1.5:16841/",
+		"http://10.0.0.2:16841/",
+		"http://172.16.0.3:16841/",
 	}
 	tests := []struct {
 		name       string
@@ -43,15 +43,15 @@ func TestURLs(t *testing.T) {
 		{"every IPv4 address", &net.TCPAddr{IP: net.IPv4zero, Port: 16841}, interfaces, lan},
 		{"every address, no IP", &net.TCPAddr{Port: 16841}, interfaces, lan},
 		{"every IPv6 address", &net.TCPAddr{IP: net.IPv6unspecified, Port: 16841}, interfaces, lan},
-		{"one LAN address", &net.TCPAddr{IP: net.ParseIP("192.168.1.5"), Port: 16841}, interfaces, []string{"http://192.168.1.5:16841/tok/"}},
-		{"loopback", &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 9}, interfaces, []string{"http://127.0.0.1:9/tok/"}},
-		{"one IPv6 address", &net.TCPAddr{IP: net.ParseIP("fd00::5"), Port: 16841}, nil, []string{"http://[fd00::5]:16841/tok/"}},
+		{"one LAN address", &net.TCPAddr{IP: net.ParseIP("192.168.1.5"), Port: 16841}, interfaces, []string{"http://192.168.1.5:16841/"}},
+		{"loopback", &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 9}, interfaces, []string{"http://127.0.0.1:9/"}},
+		{"one IPv6 address", &net.TCPAddr{IP: net.ParseIP("fd00::5"), Port: 16841}, nil, []string{"http://[fd00::5]:16841/"}},
 		{"no LAN address", &net.TCPAddr{IP: net.IPv4zero, Port: 16841}, []net.Addr{ipNet(t, "127.0.0.1/8"), ipNet(t, "8.8.8.8/32")}, nil},
 		{"no interface", &net.TCPAddr{Port: 16841}, nil, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := URLs(test.listen, test.interfaces, "tok")
+			got := URLs(test.listen, test.interfaces)
 			if !slices.Equal(got, test.want) {
 				t.Errorf("URLs(%v) = %q, want %q", test.listen, got, test.want)
 			}

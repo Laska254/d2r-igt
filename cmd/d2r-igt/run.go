@@ -98,7 +98,7 @@ func runCommand(args []string, stdout, stderr io.Writer, open opener, ppid func(
 	if ls := startLiveSplit(ctx, log, cfg.livesplit); ls != nil {
 		sinks = append(sinks, ls)
 	}
-	waitPhoneView, err := startPhoneView(ctx, log, cfg, net.InterfaceAddrs)
+	waitPhoneView, err := startPhoneView(ctx, log, cfg, net.InterfaceAddrs, qrOut(stderr))
 	if err != nil {
 		return fail(log, stderr, launch, err)
 	}

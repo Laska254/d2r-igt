@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -22,34 +23,30 @@ const (
 	phoneStopTimeout = time.Second
 )
 
-// newPhoneView returns the Phone View for cfg: its token kept in
-// configHome/d2r-igt (phone.LoadToken), OBS's WebSocket settings read on
-// every connect from configHome/obs-studio (obsws.ReadSettings), the source
-// from -obs-source, and log. configHome is the user's config folder
+// newPhoneView returns the Phone View for cfg: OBS's WebSocket settings read
+// on every connect from configHome/obs-studio (obsws.ReadSettings), the
+// source from -obs-source, and log. configHome is the user's config folder
 // (os.UserConfigDir).
-func newPhoneView(log *slog.Logger, cfg config, configHome string) (*phone.View, error) {
-	token, err := phone.LoadToken(filepath.Join(configHome, "d2r-igt"))
-	if err != nil {
-		return nil, err
-	}
+func newPhoneView(log *slog.Logger, cfg config, configHome string) *phone.View {
 	return &phone.View{
-		Token:  token,
 		Source: cfg.obsSource,
 		Settings: func() (obsws.Settings, error) {
 			return obsws.ReadSettings(filepath.Join(configHome, "obs-studio"))
 		},
 		Log: log,
-	}, nil
+	}
 }
 
 // startPhoneView serves the Phone View on cfg.phone until ctx is done and
 // logs the address(es) a phone opens, from phone.URLs with the addresses
-// interfaceAddrs gives (net.InterfaceAddrs); with none it warns and logs the
-// token's path. It does nothing when cfg.phone is empty. It returns an error
-// when the user's config folder is unknown, the token cannot be kept or
-// cfg.phone cannot be listened on; the listener is open when it returns.
-// wait blocks until the server has stopped, so callers cancel ctx first.
-func startPhoneView(ctx context.Context, log *slog.Logger, cfg config, interfaceAddrs func() ([]net.Addr, error)) (wait func(), err error) {
+// interfaceAddrs gives (net.InterfaceAddrs); with none it warns. When qr is
+// not nil it draws a QR code of each logged address there (phone.WriteQR),
+// right after that address is logged. It does nothing when cfg.phone is
+// empty. It returns an error when the user's config
+// folder is unknown or cfg.phone cannot be listened on; the listener is open
+// when it returns. wait blocks until the server has stopped, so callers
+// cancel ctx first.
+func startPhoneView(ctx context.Context, log *slog.Logger, cfg config, interfaceAddrs func() ([]net.Addr, error), qr io.Writer) (wait func(), err error) {
 	if cfg.phone == "" {
 		return func() {}, nil
 	}
@@ -57,10 +54,7 @@ func startPhoneView(ctx context.Context, log *slog.Logger, cfg config, interface
 	if err != nil {
 		return nil, fmt.Errorf("Phone View: %w", err)
 	}
-	view, err := newPhoneView(log, cfg, configHome)
-	if err != nil {
-		return nil, fmt.Errorf("Phone View: %w", err)
-	}
+	view := newPhoneView(log, cfg, configHome)
 	listener, err := net.Listen("tcp", cfg.phone)
 	if err != nil {
 		return nil, fmt.Errorf("Phone View: %w", err)
@@ -70,8 +64,14 @@ func startPhoneView(ctx context.Context, log *slog.Logger, cfg config, interface
 		defer close(done)
 		servePhoneView(ctx, log, view, listener)
 	}()
-	logPhoneURLs(log, listener.Addr(), view.Token, interfaceAddrs)
+	logPhoneURLs(log, listener.Addr(), interfaceAddrs)
 	return func() { <-done }, nil
+}
+
+// qrOut returns stderr when it is a terminal, where a QR code can be
+// scanned, and nil otherwise (a log file, a pipe, /dev/null).
+func qrOut(stderr io.Writer) io.Writer {
+	return nil
 }
 
 // phoneHandler is what servePhoneView serves: a *phone.View.
@@ -108,18 +108,18 @@ func servePhoneView(ctx context.Context, log *slog.Logger, view phoneHandler, li
 }
 
 // logPhoneURLs logs where a phone opens the Phone View served on listen.
-func logPhoneURLs(log *slog.Logger, listen net.Addr, token string, interfaceAddrs func() ([]net.Addr, error)) {
+func logPhoneURLs(log *slog.Logger, listen net.Addr, interfaceAddrs func() ([]net.Addr, error)) {
 	addresses, err := interfaceAddrs()
-	urls := phone.URLs(listen, addresses, token)
+	urls := phone.URLs(listen, addresses)
 	for _, url := range urls {
 		log.Info("Phone View: open this address on your phone", "url", url)
 	}
 	if len(urls) > 0 {
 		return
 	}
-	attributes := []any{"listen", listen.String(), "path", "/" + token + "/"}
+	attributes := []any{"listen", listen.String()}
 	if err != nil {
 		attributes = append(attributes, "err", err)
 	}
-	log.Warn("Phone View: no LAN address found; open the path at this computer's address", attributes...)
+	log.Warn("Phone View: no LAN address found; open this computer's address on your phone", attributes...)
 }

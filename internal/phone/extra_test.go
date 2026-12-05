@@ -26,6 +26,8 @@ func TestAPhoneThatGivesUpIsNotAnError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	request := httptest.NewRequest(http.MethodGet, framePath, nil).WithContext(ctx)
+	request.RemoteAddr = phoneAddr
+	request.Host = phoneHost
 	test.view.ServeHTTP(httptest.NewRecorder(), request)
 	if got := test.log.lines("level=WARN"); len(got) != 0 {
 		t.Errorf("warnings = %q, want none", got)
@@ -44,6 +46,8 @@ func TestAPhoneThatGaveUpWhileWaitingLeavesOBSAlone(t *testing.T) {
 	test.view.mu.Lock()
 	ctx, cancel := context.WithCancel(context.Background())
 	request := httptest.NewRequest(http.MethodGet, framePath, nil).WithContext(ctx)
+	request.RemoteAddr = phoneAddr
+	request.Host = phoneHost
 	recorder := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
@@ -129,7 +133,7 @@ func TestScreenshotsTooOldToServeAreDropped(t *testing.T) {
 }
 
 func TestURLsOfAListenerThatIsNotTCP(t *testing.T) {
-	if got := URLs(&net.UnixAddr{Name: "socket"}, nil, "tok"); got != nil {
+	if got := URLs(&net.UnixAddr{Name: "socket"}, nil); got != nil {
 		t.Errorf("URLs = %q, want none", got)
 	}
 }
