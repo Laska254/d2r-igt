@@ -22,9 +22,41 @@ import "math"
 // the edges of the frame and scaled to its height; a few columns of slack
 // (menuShift) absorb a Wine frame and the rounding of the logical frame. A
 // stretch counts when its Pearson correlation with the profile, on every one of
-// the rows and at one common shift, is at least menuMatch, so a lit column that
-// is not straight, and a pattern that is not the panel's, do not. Both panels
-// are needed.
+// the rows bar one spoiled row (see below) and at one common shift, is at least
+// menuMatch, so a lit column that is not straight, and a pattern that is not
+// the panel's, do not. Both panels are needed.
+//
+// Spoiled row: while the user changes the selected character, the highlight or
+// the hover lights one row of a stretch (the dark column of the right stretch
+// reads 58 to 93 instead of 49), and the other four rows stay exact. So a
+// stretch may leave out its single worst row, at the shift it is read at, when
+// both hold:
+//
+//   - the other four rows agree: in every column of the stretch the lightest
+//     and the darkest of their values differ by no more than the stretch's
+//     spread (50 on the left outer stretch, 30 on the left rim, 19 on the
+//     right), and
+//   - the worst row is lit where the profile is darkest: at that column it is
+//     at least menuLit lighter than all four other rows.
+//
+// The panels are the same on every row, play is not, and the moved play of the
+// tests that the first condition alone lets through (Wine's border and the
+// scene shifted by a few columns) does not light the dark column: its worst row
+// is within 1 of the others there. Measured on the tests, each constant alone,
+// the others as they are: the spoiled character screens need a spread of at
+// least 18 on the left outer stretch, 20 on the left rim and 18 on the right.
+// The right spread passes from 18 to 20 and fails at 21; the left outer one
+// passes from 18 to 56 and fails from 57 (the moved play at (956,-20) is then
+// forgiven); the left rim passes everything up to 99, because menuLit alone
+// rejects the moved play there. menuLit of 1 to 4 passes the tests, 0 and 5 do
+// not: spoiled screens light the dark column by 4 or more, the moved play by 1
+// at most. Only the right spread and menuLit are narrow. The right spread
+// alone already forgives the moved play at (868,-80) from 8 on, so menuLit is
+// what keeps it Playing. The rule is built for the frames seen live: one centre row with
+// the dark column lit while the other four are exact. It does not forgive a
+// row that differs in some other way (missing, reversed, moved), a play frame
+// whose dark column happens to be lit on one row and flat elsewhere, or two
+// spoiled rows on one stretch.
 //
 // Measured as the worst of the three stretches, area average and steps 1 to 3:
 // the character screens the tests build from the captures in testdata
@@ -73,17 +105,20 @@ type menuStretch struct {
 	start     int
 	profile   []float64
 	minRange  float64
+	// spread is the most the other rows may differ in one column for the
+	// stretch's worst row to be left out.
+	spread float64
 }
 
 // menuStretches are the stretches read, taken from the character screens in
 // testdata (1920x1080, the five centre rows, averaged).
 var menuStretches = [3]menuStretch{
 	// Left panel: outer frame and the dark band after it; the inner rim.
-	{false, 1, []float64{66, 67, 45, 41, 32}, menuRange},
-	{false, 27, []float64{19, 23, 58, 44, 78, 80}, menuRange},
+	{false, 1, []float64{66, 67, 45, 41, 32}, menuRange, 50},
+	{false, 27, []float64{19, 23, 58, 44, 78, 80}, menuRange, 30},
 	// Right panel: outer frame only. The columns further in belong to the
 	// character list.
-	{true, 0, []float64{71, 74, 69, 49}, menuNarrowRange},
+	{true, 0, []float64{71, 74, 69, 49}, menuNarrowRange, 19},
 }
 
 const (
@@ -93,7 +128,7 @@ const (
 	// again.
 	menuShift = 2
 	// menuMatch is the lowest correlation with the profile that a stretch
-	// has, on every row. It lies between what the right stretch reaches on the
+	// has, on every row but a spoiled one (see "Spoiled row" above). It lies between what the right stretch reaches on the
 	// tests' play, where Wine's border stands in for the panel's frame (up to
 	// 0.41), and what the tests' character screens score at worst (0.51). Some
 	// other sizes score below it (see "Known limit" above).
@@ -103,6 +138,9 @@ const (
 	// menuNarrowRange is the minRange of the right panel's stretch: its few
 	// columns blur to as little as 15 when 1280x720 is sampled at step 3.
 	menuNarrowRange = 12
+	// menuLit is how much lighter than every other row the spoiled row is at the
+	// stretch's darkest profile column.
+	menuLit = 3
 )
 
 // menuRows are the rows Menu reads: the ones the Loading Screen check reads
@@ -116,7 +154,8 @@ func (area gameArea) menuRows() []int {
 }
 
 // menu reports whether every stretch of both panels matches its profile on
-// every centre row. A frame with no size is no Menu.
+// every centre row, bar one spoiled row per stretch (see "Spoiled row" above).
+// A frame with no size is no Menu.
 func (area gameArea) menu() bool {
 	if area.width <= 0 || area.height <= 0 {
 		return false
@@ -125,7 +164,8 @@ func (area gameArea) menu() bool {
 }
 
 // menuScore returns the worst match of the stretches: the correlation
-// each has, at its best common shift, with its profile on its worst row.
+// each has, at its best common shift, with its profile on its worst row, bar
+// one spoiled row per stretch.
 func (area gameArea) menuScore() float64 {
 	rows := area.menuRows()
 	// Loading has read them unless it found no game area; then they are the
@@ -150,40 +190,85 @@ func (area gameArea) menuScore() float64 {
 	return worst
 }
 
-// stretchMatch returns the best, over the shifts, of the worst correlation
-// of the stretch on any of lines. The shift is the same on every line: the
-// panel's edge is straight.
+// stretchMatch returns the best, over the shifts, of the stretch's score on
+// lines. The shift is the same on every line: the panel's edge is straight.
+// At one shift the score is the worst correlation on any line, except that
+// the single worst line may be left out when the other lines agree (see
+// "Spoiled row" above).
 func (area gameArea) stretchMatch(lines [][]uint8, stretch menuStretch) float64 {
 	best := -1.0
 	for shift := -menuShift; shift <= menuShift; shift++ {
-		worst := 1.0
-		for _, line := range lines {
-			worst = min(worst, area.correlation(line, stretch, shift))
+		scores := make([]float64, len(lines))
+		reads := make([][]float64, len(lines))
+		for index, line := range lines {
+			scores[index] = -1
+			if values, ok := area.stretchValues(line, stretch, shift); ok {
+				reads[index], scores[index] = values, pearson(values, stretch.profile)
+			} else {
+				reads[index] = values
+			}
 		}
-		best = max(best, worst)
+		best = max(best, spoiledScore(scores, reads, stretch))
 	}
 	return best
 }
 
-// correlation returns the Pearson correlation of the stretch's profile with
-// the values of line at the stretch's place moved by shift columns, or -1
-// when a value lies outside the line, or the values vary by less than the
-// stretch's minRange.
-func (area gameArea) correlation(line []uint8, stretch menuStretch, shift int) float64 {
+// spoiledScore returns the worst of scores, or, when the line that scores
+// worst is left out, the values of the others differ by no more than the
+// stretch's spread in any column and the worst line is lit at the stretch's
+// darkest column, the worst of the others: the stretch is then taken as
+// spoiled on one line only.
+func spoiledScore(scores []float64, reads [][]float64, stretch menuStretch) float64 {
+	worst := 0
+	for index, score := range scores {
+		if score < scores[worst] {
+			worst = index
+		}
+	}
+	rest := 1.0
+	for index, score := range scores {
+		if index != worst {
+			rest = min(rest, score)
+		}
+	}
+	if rest <= scores[worst] {
+		return scores[worst]
+	}
+	dark := 0
+	for column, value := range stretch.profile {
+		if value < stretch.profile[dark] {
+			dark = column
+		}
+	}
+	for column := range reads[worst] {
+		low, high := math.MaxFloat64, 0.0
+		for index, values := range reads {
+			if index != worst {
+				low, high = min(low, values[column]), max(high, values[column])
+			}
+		}
+		if high-low > stretch.spread || (column == dark && reads[worst][column] < high+menuLit) {
+			return scores[worst]
+		}
+	}
+	return rest
+}
+
+// stretchValues returns the values of line at the stretch's place moved by
+// shift columns, and false when one lies outside the line or they vary by
+// less than the stretch's minRange.
+func (area gameArea) stretchValues(line []uint8, stretch menuStretch, shift int) ([]float64, bool) {
 	values := make([]float64, len(stretch.profile))
 	low, high := math.MaxFloat64, 0.0
 	for index := range values {
 		column := area.stretchColumn(stretch, index, shift)
 		if column < 0 || column >= len(line) {
-			return -1
+			return values, false
 		}
 		values[index] = float64(line[column])
 		low, high = min(low, values[index]), max(high, values[index])
 	}
-	if high-low < stretch.minRange {
-		return -1
-	}
-	return pearson(values, stretch.profile)
+	return values, high-low >= stretch.minRange
 }
 
 // stretchColumn returns the frame column of the index-th value of the
