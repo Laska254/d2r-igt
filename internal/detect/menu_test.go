@@ -2,6 +2,7 @@ package detect
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -188,7 +189,7 @@ func only(keep func(stretch menuStretch, position int) bool) synthDraw {
 	}
 }
 
-// With all four stretches drawn as stored the frame is a Menu: the other tests
+// With every stretch drawn as stored the frame is a Menu: the other tests
 // of this section change one thing from it.
 func TestClassifyFindsTheStoredProfilesAsAMenu(t *testing.T) {
 	if got := Classify(synthFrame(t, profileOf)); got != Menu {
@@ -196,14 +197,14 @@ func TestClassifyFindsTheStoredProfilesAsAMenu(t *testing.T) {
 	}
 }
 
-// Both panels and both of their stretches are needed.
+// Both panels and every one of their stretches are needed.
 func TestClassifyTakesPartOfTheStretchesForPlay(t *testing.T) {
 	tests := map[string]func(stretch menuStretch, position int) bool{
 		"left panel only":       func(stretch menuStretch, _ int) bool { return !stretch.fromRight },
+		"left outer frame only": func(_ menuStretch, position int) bool { return position == 0 },
 		"right panel only":      func(stretch menuStretch, _ int) bool { return stretch.fromRight },
-		"inner rims only":       func(_ menuStretch, position int) bool { return position == 1 || position == 3 },
+		"inner rim only":        func(_ menuStretch, position int) bool { return position == 1 },
 		"outer frames only":     func(_ menuStretch, position int) bool { return position == 0 || position == 2 },
-		"all but the last rim":  func(_ menuStretch, position int) bool { return position != 3 },
 		"all but the first one": func(_ menuStretch, position int) bool { return position != 0 },
 	}
 	for name, keep := range tests {
@@ -215,26 +216,31 @@ func TestClassifyTakesPartOfTheStretchesForPlay(t *testing.T) {
 	}
 }
 
-// The profiles must show on every one of the five rows, at one common shift.
-func TestClassifyNeedsEveryRowAtOneShift(t *testing.T) {
+// The profiles must show on most of the five rows, at one common shift. (One
+// spoiled row is allowed: TestClassifyFindsTheStoredProfilesWithOneSpoiledRowAsAMenu.
+// Whether two are is left open; these cases spoil three or more.)
+func TestClassifyNeedsMostRowsAtOneShift(t *testing.T) {
 	tests := map[string]synthDraw{
-		"4 of 5 rows": func(stretch menuStretch, row, index int) (float64, int, bool) {
-			return stretch.profile[index], 0, row != 2
+		"2 of 5 rows": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			return stretch.profile[index], 0, row == 1 || row == 3
 		},
 		"first row only": func(stretch menuStretch, row, index int) (float64, int, bool) {
 			return stretch.profile[index], 0, row == 0
 		},
-		"one row moved past menuShift": func(stretch menuStretch, row, index int) (float64, int, bool) {
-			if row == 4 {
+		"three rows moved past menuShift": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			if row >= 2 {
 				return stretch.profile[index], menuShift + 1, true
 			}
 			return stretch.profile[index], 0, true
 		},
-		"rows at two shifts, each within menuShift": func(stretch menuStretch, row, index int) (float64, int, bool) {
-			if row == 4 {
+		"rows at two shifts, each within menuShift, one row missing": func(stretch menuStretch, row, index int) (float64, int, bool) {
+			switch row {
+			case 0, 1:
+				return stretch.profile[index], 0, true
+			case 2, 3:
 				return stretch.profile[index], menuShift, true
 			}
-			return stretch.profile[index], 0, true
+			return 0, 0, false
 		},
 	}
 	for name, draw := range tests {
@@ -243,6 +249,62 @@ func TestClassifyNeedsEveryRowAtOneShift(t *testing.T) {
 				t.Errorf("Classify = %v, want Playing", got)
 			}
 		})
+	}
+}
+
+// rowSpoils are the ways one row of one stretch is spoiled, as the
+// character screen spoils it: the darkest value of the stretch lit (58 to 93,
+// as the right panel's dark column reads on the spoiled row), alone or with
+// the value beside it, the other values as stored.
+var rowSpoils = []struct {
+	name string
+	draw func(stretch menuStretch, index int) (value float64, shift int, drawn bool)
+}{
+	{"darkest value lit to 58", litDarkest(58, false)},
+	{"darkest value lit to 76", litDarkest(76, false)},
+	{"darkest value lit to 93", litDarkest(93, false)},
+	{"darkest value and the one beside it lit to 93", litDarkest(93, true)},
+}
+
+// litDarkest returns a rowSpoils draw that sets the stretch's darkest value,
+// and with beside the value next to it inside the stretch, to value.
+func litDarkest(value float64, beside bool) func(menuStretch, int) (float64, int, bool) {
+	return func(stretch menuStretch, index int) (float64, int, bool) {
+		dark := slices.Index(stretch.profile, slices.Min(stretch.profile))
+		next := dark + 1
+		if next == len(stretch.profile) {
+			next = dark - 1
+		}
+		if index == dark || (beside && index == next) {
+			return value, 0, true
+		}
+		return stretch.profile[index], 0, true
+	}
+}
+
+// One row of one stretch spoiled the way the character screen spoils it,
+// whichever stretch and row, with everything else as stored, is still a
+// Menu: the character screen lights a row for a moment while the runner
+// changes the selected Character. A row unlike the others in any other way
+// (missing, reversed, moved) is not asked for: moved town play shows such
+// rows.
+func TestClassifyFindsTheStoredProfilesWithOneSpoiledRowAsAMenu(t *testing.T) {
+	for position, spoiledStretch := range menuStretches {
+		for spoiledRow := range len(centreProbes) {
+			for _, spoil := range rowSpoils {
+				draw := func(stretch menuStretch, row, index int) (float64, int, bool) {
+					if row == spoiledRow && stretch.fromRight == spoiledStretch.fromRight && stretch.start == spoiledStretch.start {
+						return spoil.draw(stretch, index)
+					}
+					return stretch.profile[index], 0, true
+				}
+				t.Run(fmt.Sprintf("stretch %d/row %d/%s", position, spoiledRow, spoil.name), func(t *testing.T) {
+					if got := Classify(synthFrame(t, draw)); got != Menu {
+						t.Errorf("Classify = %v, want Menu", got)
+					}
+				})
+			}
+		}
 	}
 }
 
@@ -277,7 +339,7 @@ func rotated(t *testing.T, profile []float64) []float64 {
 }
 
 // One stretch with contrast but the wrong shape ends the Menu, whichever it is,
-// while the other three are right.
+// while the others are right.
 func TestClassifyTakesAStretchOfTheWrongShapeForPlay(t *testing.T) {
 	for wrong, stretch := range menuStretches {
 		other := rotated(t, stretch.profile)
@@ -295,14 +357,15 @@ func TestClassifyTakesAStretchOfTheWrongShapeForPlay(t *testing.T) {
 	}
 }
 
-// One stretch of the right shape but flatter than menuRange ends the Menu: it
+// One stretch of the right shape but flatter than its minRange ends the Menu: it
 // is noise, not a panel.
 func TestClassifyTakesAFlatStretchOfTheRightShapeForPlay(t *testing.T) {
 	for flat, stretch := range menuStretches {
 		draw := func(candidate menuStretch, _, index int) (float64, int, bool) {
 			value := candidate.profile[index]
 			if candidate.fromRight == stretch.fromRight && candidate.start == stretch.start {
-				// A quarter of the contrast around the middle of 19..80: under 20.
+				// A quarter of the contrast, drawn around 50: a range of about 9
+				// and 15 on the left (under 20), 6 on the right (under 12).
 				value = 50 + (value-50)/4
 			}
 			return value, 0, true

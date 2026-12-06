@@ -55,7 +55,8 @@ type config struct {
 	// saves is -saves: Save Folders separated like PATH (":" on Linux); empty
 	// means look for them. It stays a string so config remains comparable.
 	saves string
-	// autostart is -autostart: a new Offline Character starts a Run.
+	// autostart is -autostart: a new Offline Character starts a Run at once,
+	// a new Online Character at the next Loading Screen.
 	autostart bool
 	// menuPause is -menu-pause: Game Time pauses on the character screen
 	// after save & exit. Off, a Menu is treated as play.
@@ -114,7 +115,7 @@ func newFlagSet(stderr io.Writer, logPath, logUsage string) (*config, *flag.Flag
 	fs.StringVar(&cfg.lso, "lso", "127.0.0.1:16840", "address LiveSplit One connects to with \"Connect to Server\" (empty = off)")
 	fs.StringVar(&cfg.state, "state", timer.DefaultStatePath(), "state file for the Auto Splitter of the OBS plugin (empty = off)")
 	fs.StringVar(&cfg.livesplit, "livesplit", "localhost:16834", "address of LiveSplit's TCP server (Control > Start TCP Server; empty = off)")
-	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when an Offline Character is created")
+	fs.BoolVar(&cfg.autostart, "autostart", true, "start a Run when a character is created (Online: at the next Loading Screen, after Play)")
 	fs.BoolVar(&cfg.menuPause, "menu-pause", false, "pause Game Time on the character screen after save & exit")
 	fs.BoolVar(&cfg.verbose, "v", false, "log debug lines too")
 	fs.StringVar(&cfg.phone, "phone", "", "address the Phone View is served on, such as :16841 (empty = off)")

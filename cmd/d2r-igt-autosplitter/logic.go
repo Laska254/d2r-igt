@@ -37,7 +37,7 @@ type State struct {
 }
 
 // Splitter keeps the Timer's Game Time paused exactly while loading and
-// starts a Run for each new Offline Character.
+// starts the Timer for each new Run d2r-igt starts.
 type Splitter struct {
 	inRun   bool
 	applied bool  // loading state last applied to the current Run

@@ -206,8 +206,9 @@ func TestWatcherReportsEachOfSeveralNewCharacters(t *testing.T) {
 	got.waitFor(t, "A", "B")
 }
 
-// Online Characters have only 0-byte .ctlo files; they never start a Run.
-func TestWatcherIgnoresOnlineCharactersAndOtherFiles(t *testing.T) {
+// Only Name.d2s and Name<digits>.ctlo count: a .ctlo without digits, other
+// extensions and folders are ignored.
+func TestWatcherIgnoresOtherFiles(t *testing.T) {
 	dir := t.TempDir()
 	got := startWatcher(t, dir, quiet())
 	got.sync(t, dir)
@@ -287,4 +288,144 @@ func TestWatcherRunReturnsWhenTheContextIsAlreadyDone(t *testing.T) {
 	case <-time.After(timeout):
 		t.Fatal("Run did not return")
 	}
+}
+
+// An Online Character's creation adds Name<digits>.ctlo (0 bytes) and
+// Name<digits>.keyo. The reported name is Name: the digits are cut off.
+// Rests on the #13 Live check's observation only (test225105533.ctlo).
+func TestWatcherReportsANewOnlineCharacterOnce(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir, quiet())
+	got.sync(t, dir)
+	touch(t, dir, "test225105533.keyo")
+	touch(t, dir, "test225105533.ctlo")
+	got.waitFor(t, "test")
+	got.expect(t, "test")
+	// D2R touching the file again is not a new character.
+	touch(t, dir, "test225105533.ctlo")
+	got.expect(t, "test")
+}
+
+func TestWatcherIgnoresOnlineCharactersPresentAtTheFirstRead(t *testing.T) {
+	dir := t.TempDir()
+	touch(t, dir, "Old111.ctlo")
+	touch(t, dir, "Older222.ctlo")
+	got := startWatcher(t, dir, quiet())
+	got.expect(t)
+	touch(t, dir, "New333.ctlo")
+	got.waitFor(t, "New")
+}
+
+// Shared Stash tabs are not characters; a real one after them still counts.
+func TestWatcherIgnoresSharedStashTabs(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir, quiet())
+	got.sync(t, dir)
+	touch(t, dir, "stash225105533.ctlo")
+	touch(t, dir, "stash_II225105533.ctlo")
+	got.expect(t)
+	touch(t, dir, "Hero225105534.ctlo")
+	got.waitFor(t, "Hero")
+	got.expect(t, "Hero")
+}
+
+// swapIn makes link point at a new folder holding files, in one atomic step,
+// so the Watcher sees all of them appear in a single listing.
+func swapIn(t *testing.T, link string, files ...string) {
+	t.Helper()
+	target := t.TempDir()
+	for _, f := range files {
+		touch(t, target, f)
+	}
+	tmp := link + ".new"
+	if err := os.Symlink(target, tmp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A new PC or a wiped cache makes every Online Character's .ctlo appear at
+// once: that starts nothing. Rests on the Live check's observation (11 files);
+// the threshold of "several" is the tester's reading: three or more.
+func TestWatcherIgnoresABatchOfNewOnlineCharacters(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "Saves")
+	first := t.TempDir()
+	if err := os.Symlink(first, link); err != nil {
+		t.Fatal(err)
+	}
+	got := startWatcher(t, link, quiet())
+	got.sync(t, link)
+	var batch []string
+	for i := range 11 {
+		batch = append(batch, "Char"+strconv.Itoa(100+i)+".ctlo")
+	}
+	batch = append(batch, "stash225105533.ctlo", "stash_II225105533.ctlo")
+	swapIn(t, link, batch...)
+	got.sync(t, link)
+	got.expect(t)
+	// The batch is known now: one more new character still fires, once.
+	touch(t, link, "Fresh999.ctlo")
+	got.waitFor(t, "Fresh")
+	got.expect(t, "Fresh")
+}
+
+// A deleted Online Character, created again, is reported again.
+func TestWatcherReportsARecreatedOnlineCharacterAgain(t *testing.T) {
+	dir := t.TempDir()
+	touch(t, dir, "Hero123.ctlo")
+	got := startWatcher(t, dir, quiet())
+	got.sync(t, dir)
+	if err := os.Remove(filepath.Join(dir, "Hero123.ctlo")); err != nil {
+		t.Fatal(err)
+	}
+	got.sync(t, dir)
+	touch(t, dir, "Hero123.ctlo") // same file name
+	got.waitFor(t, "Hero")
+	// D2R gives a re-created character new digits.
+	touch(t, dir, "Hero456.ctlo")
+	got.waitFor(t, "Hero", "Hero")
+	got.expect(t, "Hero", "Hero")
+}
+
+// Offline and Online Characters share one Watcher and are reported in order.
+func TestWatcherReportsOfflineAndOnlineCharacters(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir, quiet())
+	got.sync(t, dir)
+	touch(t, dir, "Off.d2s")
+	got.waitFor(t, "Off")
+	touch(t, dir, "On123.ctlo")
+	got.waitFor(t, "Off", "On")
+}
+
+// A .ctlo name without digits is not an Online Character's creation.
+func TestWatcherIgnoresACtloNameWithoutDigits(t *testing.T) {
+	dir := t.TempDir()
+	got := startWatcher(t, dir, quiet())
+	got.sync(t, dir)
+	touch(t, dir, "Online.ctlo")
+	touch(t, dir, "123.ctlo")
+	got.expect(t)
+	touch(t, dir, "Real1.ctlo")
+	got.waitFor(t, "Real")
+}
+
+// With OnOnline set, Online Characters go there and onNew gets Offline ones only.
+func TestWatcherSendsOnlineCharactersToOnOnline(t *testing.T) {
+	dir := t.TempDir()
+	offline, online := &names{}, &names{}
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &Watcher{Dir: dir, Interval: pollEvery, Log: quiet(), OnOnline: online.add}
+	done := make(chan struct{})
+	go func() { defer close(done); w.Run(ctx, offline.add) }()
+	t.Cleanup(func() { cancel(); <-done })
+	offline.sync(t, dir)
+	touch(t, dir, "On123.ctlo")
+	online.waitFor(t, "On")
+	touch(t, dir, "Off.d2s")
+	offline.waitFor(t, "Off")
+	online.expect(t, "On")
+	offline.expect(t, "Off")
 }
