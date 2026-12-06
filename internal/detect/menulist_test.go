@@ -14,7 +14,7 @@ import (
 // crash rejoin.
 //
 // No capture of a long list is committed: the Online character screen shows
-// the user's Character names (user decision 2026-12-04). The long lists below
+// the runner's Character names. The long lists below
 // are drawn on the existing captures by copying an entry of their own list
 // down the list, one pitch apart, as the game draws them.
 

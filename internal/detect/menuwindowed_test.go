@@ -133,3 +133,43 @@ func TestClassifyKeepsMovedWindowedTownPlayAsPlaying(t *testing.T) {
 		})
 	}
 }
+
+// More moves of Windowed town play, each Playing when every row must match,
+// that a Menu letting one of the five centre rows miss can read as a Menu.
+// Leaving out a stretch's worst row whenever the other four agree is not
+// enough to tell them from a spoiled character screen: at moved(868, -80),
+// step 3, the right stretch's five rows differ by at most 8 in any column
+// and the worst one scores just under menuMatch, though its dark column is
+// not lit; at moved(956, -20), step 3, the worst row differs from the other
+// four in most of its columns, not in the dark column only. One spoiled row
+// must not open the door to play.
+func TestClassifyKeepsWindowedTownPlayMovedAnywhereAsPlaying(t *testing.T) {
+	moves := []struct {
+		file          string
+		columns, rows int
+	}{
+		{"1292x758-windowed-town-2.png", 8, 60},
+		{"1292x758-windowed-town-2.png", 16, 60},
+		{"1292x758-windowed-town-2.png", 868, -80},
+		{"1292x758-windowed-town-2.png", 872, -80},
+		{"1292x758-windowed-town-2.png", 880, -80},
+		{"1292x758-windowed-town-2.png", 952, -20},
+		{"1292x758-windowed-town-2.png", 956, -20},
+		{"1292x758-windowed-town-2.png", 960, -20},
+		{"1292x758-windowed-town-2.png", 968, 20},
+		{"1612x938-windowed-town-1.png", 480, -80},
+		{"1612x938-windowed-town-1.png", 480, -60},
+		{"1612x938-windowed-town-1.png", 488, -60},
+	}
+	games := map[string]redFrame{}
+	for _, move := range moves {
+		game, loaded := games[move.file]
+		if !loaded {
+			game = gameOf(loadRed(t, move.file))
+			games[move.file] = game
+		}
+		t.Run(fmt.Sprintf("%s/moved(%d, %d)", move.file, move.columns, move.rows), func(t *testing.T) {
+			classifyCheaply(t, wineFramed(moved(game, move.columns, move.rows)), Playing)
+		})
+	}
+}
